@@ -1,36 +1,223 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# J&J Crafts & Sportswear — POS and Inventory Management System
 
-## Getting Started
+**Design it. Track it. Wear it.**
 
-First, run the development server:
+A web-based point-of-sale and inventory management system for **J&J Crafts & Sportswear**, a custom-printing and sportswear shop in Legazpi City, Albay. It replaces logbook order tracking and manual stock checks with one system that serves both sides of the counter:
+
+- **Customers** browse products with live size, color and stock availability, design custom kits with AI, place and pay for custom orders, follow each order through production, and chat with the shop.
+- **Staff and the owner** ring up counter sales, manage products and stock, verify payments, run custom orders from request to pickup, and read sales and inventory reports.
+
+> Capstone project, CCDI Legazpi, 2026.
+
+---
+
+## Contents
+
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Environment variables](#environment-variables)
+- [Database setup](#database-setup)
+- [Scripts](#scripts)
+- [Project structure](#project-structure)
+- [Roles and access](#roles-and-access)
+- [Scope](#scope)
+
+---
+
+## Features
+
+### For customers
+
+| Area | What it does |
+| --- | --- |
+| **Shop** | Catalog of ready-made products and made-to-order designs, with sizes, colors and stock that update live. |
+| **Cart and tickets** | Ready-made items and designs go into a cart saved to the account. Checking out gives a **ticket**: a short code (like `JJ-4K7Q`) and a QR code. Staff load it at the counter, so only payment is left. Tickets expire after 3 days. |
+| **AI design studio** | Describe a jersey in plain words and get a design on a garment blank (FLUX.2 by Black Forest Labs). Saved designs can be attached to a custom order. |
+| **Custom orders** | Request team kits with sizes, names and numbers; pay the down payment and balance by cash or e-payment; follow each status change and production step (printing, cutting, sewing, inspection, packing). |
+| **Chat** | Message the shop, photos included. |
+| **Account** | Sign up with a username (email optional), edit profile details and photo, change password. |
+
+### For staff and the owner (`/admin`)
+
+| Area | What it does |
+| --- | --- |
+| **Point of sale** | Ring up sales by size and color. Take cash, e-payments (GCash, Maya, banks) or a split, with change worked out. Load customer tickets by code or QR scan. |
+| **Receipt scanning** | Photograph an e-payment receipt and Google Gemini reads the reference number, amount and date. The cashier checks the result; duplicate references and amount mismatches are blocked unless the owner overrides with a reason. |
+| **Sales** | Receipts, reprints (A4 and thermal) and voids. |
+| **Products** | Products with variants (size, color, SKU, price), tags, photos and archive. |
+| **Stock** | Restock, recount and record damage or returns. Every change is logged with the count before and after; each variant has its own low-stock threshold and alerts. |
+| **History** | Full log of stock movements, filterable by date range. |
+| **Custom orders** | Accept or decline with a reason, set the final price, move orders through production, and post a photo of the finished kit. |
+| **Payments** | Verify or reject down payments and balances; manage the shop's e-payment accounts and QR codes. |
+| **Reports** | Sales and inventory reports with charts, printable and exportable to CSV. |
+| **Staff** | Manage accounts and roles. |
+| **Notifications** | In-app bell and live refresh when orders, payments or stock change. |
+
+The interface works on phones, tablets and desktops, and supports light and dark themes.
+
+---
+
+## Tech stack
+
+- **Framework:** [Next.js 16](https://nextjs.org) (App Router) with React 19 and TypeScript
+- **Styling:** Tailwind CSS 4
+- **Backend:** [Supabase](https://supabase.com): Auth, Postgres with Row Level Security, Storage and Realtime
+- **AI:** FLUX.2 by Black Forest Labs (design studio) and Google Gemini (receipt reading); both optional
+- **Other libraries:** `lucide-react` (icons), `qrcode` and `jsqr` (ticket QR codes)
+
+---
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 20.9 or newer
+- npm
+- A [Supabase](https://supabase.com) project (the free tier is enough)
+
+### Install and run
+
+```bash
+git clone https://github.com/itsruwins/JJs-Sportswear-POS-IMS.git
+cd JJs-Sportswear-POS-IMS
+npm install
+```
+
+Create `.env.local` in the project root (see [Environment variables](#environment-variables)), set up the database (see [Database setup](#database-setup)), then start the dev server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Environment variables
 
-## Learn More
+Create a `.env.local` file in the project root. `.env*` files are git-ignored, so never commit your keys.
 
-To learn more about Next.js, take a look at the following resources:
+```env
+# Required: Supabase (Project Settings → API)
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# Optional: AI design studio (Black Forest Labs)
+BFL_API_KEY=
+# BFL_MODEL=flux-2-pro
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+# Optional: e-payment receipt scanning at the POS (Google Gemini)
+GEMINI_API_KEY=
+# GEMINI_MODEL=gemini-3.8-flash
+# GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite   # set to "none" to turn the fallback off
+```
 
-## Deploy on Vercel
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Your Supabase project URL. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Your Supabase publishable (anon) key. |
+| `BFL_API_KEY` | No | Turns on the AI design studio. Without it the studio shows as not connected. |
+| `BFL_MODEL` | No | FLUX endpoint. Defaults to `flux-2-pro`. |
+| `GEMINI_API_KEY` | No | Turns on receipt scanning at the POS. Without it cashiers type the reference and amount by hand. |
+| `GEMINI_MODEL` | No | Main receipt reader. Defaults to `gemini-3.8-flash`. |
+| `GEMINI_FALLBACK_MODEL` | No | Model tried when the main one is busy or slow. Defaults to `gemini-3.5-flash-lite`; `none` turns it off. |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The AI keys are only read on the server and never reach the browser. The app needs no Supabase service-role key.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## Database setup
+
+The full schema (tables, RLS policies, RPC functions, storage buckets and realtime) is in [`supabase/migrations`](supabase/migrations).
+
+1. **Turn off email confirmation.** In Supabase, go to **Authentication → Sign In / Providers → Email** and turn off **Confirm email**. Accounts use usernames; the app signs users up with a placeholder email made from the username.
+2. **Run the migrations in order.** Either paste each file from `supabase/migrations/` into the Supabase **SQL Editor** in filename order (oldest first), or use the [Supabase CLI](https://supabase.com/docs/guides/cli):
+   ```bash
+   supabase link --project-ref <your-project-ref>
+   supabase db push
+   ```
+3. **Create the first owner.** Sign up in the app, then run this once in the SQL Editor:
+   ```sql
+   update public.profiles set role = 'owner' where username = '<your-username>';
+   ```
+   After that, the owner assigns staff and owner roles from **Admin → Staff**.
+
+### Seed and maintenance scripts
+
+These are in [`supabase/seed`](supabase/seed). The Node scripts sign in as the owner (they ask for the username and password in the terminal) and do nothing until you confirm.
+
+| File | What it does |
+| --- | --- |
+| `load-designs.mjs` | Loads the shop's made-to-order jersey designs from `designs.json` and `design-photos/`. Safe to run again; it only adds what's missing. Run with `node supabase/seed/load-designs.mjs`. |
+| `wipe-all-data.sql` | Deletes all products, sales, orders, payments, chats and stock history, keeping accounts. Run in the SQL Editor. **Cannot be undone.** |
+| `empty-storage.mjs` | Empties the uploaded-file buckets to go with the wipe. Run with `node supabase/seed/empty-storage.mjs`. |
+
+---
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm run build` | Build for production |
+| `npm run start` | Serve the production build |
+| `npm run lint` | Run ESLint |
+
+---
+
+## Project structure
+
+The code is organized by feature. Each feature folder holds its own components, server actions, data reads and rules.
+
+```
+app/                     Routes only (pages, layouts, route handlers)
+  (customer)/            Shop, cart, design studio, orders, chat, account
+  admin/                 POS, sales, products, stock, history, orders, payments, reports, staff, chat
+features/
+  admin/<feature>/       Admin-only features (shell/ = dock, top bar, nav, session)
+  customer/<feature>/    Customer-only features
+  landing/               The public home page
+  shared/                Used by both sides: ui, auth, catalog, chat, orders, payments, photos, tickets
+lib/                     App-wide plumbing: Supabase clients, theme, paths, shop details
+supabase/
+  migrations/            Database schema, in order
+  seed/                  Seed and maintenance scripts
+public/                  Brand assets, garment blanks, landing images
+docs/                    Feature plans and project documents
+proxy.ts                 Refreshes the Supabase session and guards /admin and customer pages
+```
+
+Inside a feature folder:
+
+| File | Role |
+| --- | --- |
+| `components/` | React components |
+| `actions.ts` | Server actions (`"use server"`) |
+| `data.ts` | Supabase reads and the types they return |
+| `model.ts` | Pure types, constants and rules |
+| `validation.ts` | Form input checks |
+
+`features/admin` and `features/customer` never import each other; anything both need goes in `features/shared`. See [`CLAUDE.md`](CLAUDE.md) for the full rules.
+
+Shop details printed on receipts and shown to customers (name, address, hours, contact) are in [`lib/shop.ts`](lib/shop.ts).
+
+---
+
+## Roles and access
+
+| Role | Access |
+| --- | --- |
+| **Customer** | Shop, cart, design studio, custom orders, payments, chat, account |
+| **Staff** | POS, sales, product and stock lookup, custom orders (view), payment checks |
+| **Owner** | Everything staff can do, plus products, stock changes, order management, chat, reports and staff accounts |
+
+Access is checked on the server in each layout and enforced in the database through Row Level Security.
+
+---
+
+## Scope
+
+Built for J&J Crafts & Sportswear only. RFID, IoT, automatic supplier ordering, SMS notifications, accounting and payroll are out of scope.
+
+Receipts printed by the POS are not BIR-accredited official receipts.
