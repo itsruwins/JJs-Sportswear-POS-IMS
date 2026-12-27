@@ -5,12 +5,15 @@ export type Bucket = "hour" | "day" | "month";
 
 /**
  * revenue is everything that came in: shelf sales plus verified custom-order payments, less refunds
- * (cash and e_payment split it). sales and pieces count shelf sales only.
+ * (cash and e_payment split it). sales counts shelf sales; pieces and the
+ * product lists also count checked-out ready-made orders, once they are picked up.
  */
 type Figures = {
   sales: number;
   revenue: number;
   shelf_revenue: number;
+  /** Everything in the product lists added up: what each product's share is of. */
+  items_revenue: number;
   order_payments: number;
   order_payment_count: number;
   refunds: number;
@@ -47,6 +50,7 @@ const EMPTY: Figures = {
   sales: 0,
   revenue: 0,
   shelf_revenue: 0,
+  items_revenue: 0,
   order_payments: 0,
   order_payment_count: 0,
   refunds: 0,
@@ -127,6 +131,8 @@ type RawTotals = Partial<Record<keyof Figures | "gcash", number | string>> & { p
 function toTotals(t: RawTotals | null | undefined): ReportTotals {
   const figures = Object.fromEntries(Object.keys(EMPTY).map((k) => [k, Number(t?.[k as keyof Figures] ?? 0)])) as Figures;
   if (t && t.shelf_revenue === undefined) figures.shelf_revenue = figures.revenue;
+  // Before 20261102000000_order_deadlines.sql the product lists have shelf sales only.
+  if (t && t.items_revenue === undefined) figures.items_revenue = figures.shelf_revenue;
   if (t && t.e_payment === undefined && t.gcash !== undefined) {
     figures.e_payment = Number(t.gcash);
     const providers = figures.e_payment ? [{ code: "gcash", name: "GCash", revenue: figures.e_payment }] : [];

@@ -32,9 +32,9 @@ A web-based point-of-sale and inventory management system for **J&J Crafts & Spo
 | Area | What it does |
 | --- | --- |
 | **Shop** | Catalog of ready-made products and made-to-order designs, with sizes, colors and stock that update live. |
-| **Cart and tickets** | Ready-made items and designs go into a cart saved to the account. Checking out sends the order to the shop; once the owner approves it, the customer gets a **ticket**: a short code (like `JJ-4K7Q`) and a QR code. Staff load it at the counter, so only payment is left. A ticket is good for 5 days. |
+| **Cart and tickets** | Ready-made items and designs go into a cart saved to the account. Checking out sends the order to the shop; once the owner approves it, the customer gets a **ticket**: a short code (like `JJ-4K7Q`) and a QR code. They then have 5 days to pay at least half, at the shop or online by sending a receipt; an unpaid order is cancelled by itself and its items go back to the cart. Staff scan the ticket to take the payment or hand the order over. |
 | **AI design studio** | Describe a jersey in plain words and get a design on a garment blank (FLUX.2 by Black Forest Labs). Saved designs can be attached to a custom order. |
-| **Custom orders** | Request team kits with sizes, names and numbers; pay the down payment and balance by cash or e-payment; follow each status change and production step (printing, cutting, sewing, inspection, packing). |
+| **Custom orders** | Request team kits with sizes, names and numbers; pay at least half within 5 days, online or at the shop, and the balance at pickup; follow each status change and production step (printing, cutting, sewing, inspection, packing). |
 | **Chat** | Message the shop, photos included. |
 | **Account** | Sign up with a username (email optional), edit profile details and photo, change password. |
 
@@ -48,8 +48,8 @@ A web-based point-of-sale and inventory management system for **J&J Crafts & Spo
 | **Products** | Products with variants (size, color, SKU, price), tags, photos and archive. |
 | **Stock** | Restock, recount and record damage or returns. Every change is logged with the count before and after; each variant has its own low-stock threshold and alerts. |
 | **History** | Full log of stock movements, filterable by date range. |
-| **Orders** | Approve or reject checked-out orders (the owner only; approving sets ready-made stock aside). For custom requests: accept or decline with a reason, set the final price, move orders through production, and post a photo of the finished kit. |
-| **Payments** | Verify or reject down payments and balances; manage the shop's e-payment accounts and QR codes. |
+| **Orders** | Approve or reject checked-out orders (the owner only; approving sets ready-made stock aside). For custom requests: accept or decline with a reason, set the final price, give a customer more time to pay (1, 3 or 5 days), change a checked-out order's items, move orders through production, and post a photo of the finished kit. |
+| **Payments** | Check the receipts customers send and record the amount that arrived, or reject them; manage the shop's e-payment accounts and QR codes. |
 | **Reports** | Sales and inventory reports with charts, printable and exportable to CSV. |
 | **Staff** | Manage accounts and roles. |
 | **Notifications** | In-app bell and live refresh when orders, payments or stock change. |
@@ -143,6 +143,10 @@ The full schema (tables, RLS policies, RPC functions, storage buckets and realti
    ```
    After that, the owner assigns staff and owner roles from **Admin → Staff**.
 
+Payment deadlines run as a scheduled job (`order-deadlines`, every 5 minutes) that `20261102000000_order_deadlines.sql` creates with Supabase's `pg_cron` extension.
+
+[`supabase/launch`](supabase/launch) holds files to run by hand on the day a release goes live, after the new site is up. They are kept out of `migrations` so they can't run early with the others.
+
 ### Seed and maintenance scripts
 
 These are in [`supabase/seed`](supabase/seed). The Node scripts sign in as the owner (they ask for the username and password in the terminal) and do nothing until you confirm.
@@ -151,7 +155,7 @@ These are in [`supabase/seed`](supabase/seed). The Node scripts sign in as the o
 | --- | --- |
 | `load-designs.mjs` | Loads the shop's made-to-order jersey designs from `designs.json` and `design-photos/`. Safe to run again; it only adds what's missing. Run with `node supabase/seed/load-designs.mjs`. |
 | `wipe-all-data.sql` | Deletes all products, sales, orders, payments, chats and stock history, keeping accounts. Run in the SQL Editor. **Cannot be undone.** |
-| `remove-test-orders.sql` | Removes the orders a test account checked out, with their tickets, sales, payments and notifications, and puts the stock back. Run in the SQL Editor. Reports only, until you switch it to delete. |
+| `remove-test-orders.sql` | Removes the orders a test account checked out, with their tickets, approved orders, sales, payments and notifications, and puts the stock back. Run in the SQL Editor. Reports only, until you switch it to delete. |
 | `empty-storage.mjs` | Empties the uploaded-file buckets to go with the wipe. Run with `node supabase/seed/empty-storage.mjs`. |
 
 ---

@@ -18,7 +18,7 @@ export type ShopOrderSummary = {
   neededBy: string | null;
   lines: ShopOrderLine[];
   /** The ticket approving it made. */
-  ticket: { code: string; status: string; expiresAt: string } | null;
+  ticket: { code: string; status: string; expiresAt: string; /** The order it's followed on, since the deadlines update. */ orderId: string | null } | null;
 };
 
 export type ApprovalLine = ShopOrderLine & {
@@ -38,7 +38,7 @@ export type ShopOrder = Omit<ShopOrderSummary, "lines"> & {
   lines: ApprovalLine[];
 };
 
-type TicketRow = { code: string; status: string; expires_at: string };
+type TicketRow = { code: string; status: string; expires_at: string; custom_order_id: string | null };
 type ItemRow = { position: number; product_name: string; size: string | null; color: string | null; unit_price: number | string; quantity: number };
 type Row = {
   id: string;
@@ -68,7 +68,7 @@ type DetailRow = Omit<Row, "shop_order_items"> & {
   shop_order_items: DetailItem[] | null;
 };
 
-const BASE = "id, order_number, kind, status, contact_phone, team_name, needed_by, created_at, counter_tickets (code, status, expires_at)";
+const BASE = "id, order_number, kind, status, contact_phone, team_name, needed_by, created_at, counter_tickets (code, status, expires_at, custom_order_id)";
 const ITEM = "position, product_name, size, color, unit_price, quantity";
 const LIST = `${BASE}, customer:profiles!shop_orders_customer_id_fkey (id, username, full_name), shop_order_items (${ITEM})`;
 const LIMIT = 100;
@@ -76,7 +76,7 @@ const LIMIT = 100;
 const missing = (e: { code?: string } | null) => e?.code === "PGRST205" || e?.code === "42P01" || e?.code === "PGRST200";
 const ticketOf = (t: Row["counter_tickets"]) => {
   const one = Array.isArray(t) ? t[0] : t;
-  return one ? { code: one.code, status: one.status, expiresAt: one.expires_at } : null;
+  return one ? { code: one.code, status: one.status, expiresAt: one.expires_at, orderId: one.custom_order_id } : null;
 };
 const toLine = (i: ItemRow): ShopOrderLine => ({ name: i.product_name, size: i.size, color: i.color, price: Number(i.unit_price), quantity: i.quantity });
 
@@ -96,7 +96,7 @@ function toSummary(r: Row): ShopOrderSummary {
   };
 }
 
-/** Which shop orders belong on each tab of the Orders page. Approved ones stay until the counter takes their ticket. */
+/** Which shop orders belong on each tab of the Orders page. An approved one is on the list as its order, so only ones without an order show here. */
 const ON_TAB: Partial<Record<OrderView, ShopOrderStatus[]>> = {
   open: ["pending", "approved"],
   pending: ["pending"],
@@ -111,17 +111,17 @@ export async function fetchShopOrders(supabase: SupabaseClient, view: OrderView)
   const statuses = ON_TAB[view] ?? [];
   // Approved orders whose ticket was already charged or taken as an order are followed there instead.
   const waitingToPay = (status: ShopOrderStatus) => {
-    const q = supabase.from("shop_orders").select(`${LIST}, open:counter_tickets!inner (status)`).eq("status", status).eq("open.status", "open");
-    return q.order("created_at", { ascending: false }).limit(LIMIT).returns<Row[]>();
+    const q = supabase.from("shop_orders").select(`${LIST}, open:counter_tickets!inner (status)`).eq("status", status).is("open.custom_order_id", null);
+    return (view === "all" ? q : q.eq("open.status", "open")).order("created_at", { ascending: false }).limit(LIMIT).returns<Row[]>();
   };
   const byStatus = (status: ShopOrderStatus) => supabase.from("shop_orders").select(LIST).eq("status", status).order("created_at", { ascending: false }).limit(LIMIT).returns<Row[]>();
   const count = (list: ShopOrderStatus[]) => supabase.from("shop_orders").select("id", { count: "exact", head: true }).in("status", list);
-  const [lists, pending, approved, closed, all] = await Promise.all([
-    Promise.all(statuses.map((s) => (s === "approved" && view !== "all" ? waitingToPay(s) : byStatus(s)))),
+  const [lists, pending, approved, closed, alone] = await Promise.all([
+    Promise.all(statuses.map((s) => (s === "approved" ? waitingToPay(s) : byStatus(s)))),
     count(["pending"]),
     supabase.from("shop_orders").select("id, open:counter_tickets!inner (status)", { count: "exact", head: true }).eq("status", "approved").eq("open.status", "open"),
     count(["rejected", "cancelled"]),
-    count(["pending", "approved", "rejected", "cancelled"]),
+    supabase.from("shop_orders").select("id, open:counter_tickets!inner (status)", { count: "exact", head: true }).eq("status", "approved").is("open.custom_order_id", null),
   ]);
   const error = lists.find((l) => l.error)?.error ?? pending.error;
   // Head requests can fail without a code, so a list-less tab asks again for the reason.
@@ -131,7 +131,7 @@ export async function fetchShopOrders(supabase: SupabaseClient, view: OrderView)
   }
   return {
     orders: lists.flatMap((l) => (l.data ?? []).map(toSummary)),
-    counts: { pending: pending.count ?? 0, approved: approved.count ?? 0, closed: closed.count ?? 0, all: all.count ?? 0 },
+    counts: { pending: pending.count ?? 0, approved: approved.count ?? 0, closed: closed.count ?? 0, all: (pending.count ?? 0) + (closed.count ?? 0) + (alone.count ?? 0) },
     migrated: true,
     error: null,
   };

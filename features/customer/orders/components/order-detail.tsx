@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Check, CircleCheck, ChevronLeft, MapPin, RotateCcw } from "lucide-react";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { garmentColor } from "@/features/shared/catalog/colors";
+import { isLate, timeLeft } from "@/features/shared/orders/model";
+import { ticketTime } from "@/features/shared/tickets/model";
 import type { MyOrder } from "@/features/customer/orders/data";
 import {
   canPay,
@@ -11,13 +13,16 @@ import {
   payAction,
   piecesOf,
   sizeRunText,
-  STATUS_TEXT,
+  statusText,
   STEPS,
   type Money,
   type MyPayment,
 } from "@/features/customer/orders/model";
 import { AskShop } from "@/features/customer/chat/components/ask-shop";
+import { ShopDetails } from "@/features/customer/cart/components/cart-parts";
+import { OrderLines } from "@/features/customer/checkout/components/checkout-parts";
 import { pageShell } from "@/features/customer/shell/components/page-parts";
+import { TicketBoard } from "@/features/customer/tickets/components/ticket-board";
 import { CancelRequest } from "./cancel-request";
 import { dayDate, shortDate, StageStrip, StatusPill } from "./order-parts";
 import type { PaymentProvider } from "@/features/shared/payments/model";
@@ -61,19 +66,25 @@ function productionEvents(o: MyOrder) {
 const REWORK = /^(Failed inspection, reprinting|Back to production):\s*(.*)$/i;
 
 /** A history entry's headline: the step the shop finished, a reprint, or the new status. */
-function historyTitle(h: MyOrder["history"][number]) {
-  if (h.status === "pending") return "Request sent";
+function historyTitle(h: MyOrder["history"][number], shop: boolean) {
+  if (h.status === "pending") return shop ? "Checked out" : "Request sent";
+  // The owner's notes on an order that didn't change status.
+  const extra = h.note?.match(/^Gave (.+) to pay$/);
+  if (extra) return `The shop gave you ${extra[1]} to pay`;
+  if (h.note?.startsWith("Items changed at the counter")) return "Items changed at the shop";
   const rework = h.note?.match(REWORK);
   if (rework) return /^Failed/i.test(rework[1]) ? "Reprinted after inspection" : "Back to production";
   if (h.status === "in_progress" && h.note) return h.note; // "Printing done"
-  return STATUS_TEXT[h.status];
+  return statusText(h.status, shop);
 }
 
 /** The line under it: the shop's reason, when there is one beyond the headline. */
 function historyNote(h: MyOrder["history"][number]) {
   const rework = h.note?.match(REWORK);
   if (rework) return rework[2] || null;
-  if (h.status === "in_progress") return null;
+  if (h.status === "in_progress" || h.note?.startsWith("Gave ")) return null;
+  const changed = h.note?.match(/^Items changed at the counter(?:: (.+))?$/);
+  if (changed) return changed[1] ? `Total: ${changed[1]}` : null;
   return h.note;
 }
 
@@ -90,31 +101,94 @@ function PaymentPill({ status }: { status: MyPayment["status"] }) {
   return <span className={`inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-[0.75rem] font-semibold ${tone}`}>{text}</span>;
 }
 
-/** What the customer has to do next about money: the one yellow thing in the app. */
-function ActionNotice({ o, money, uid, providers }: { o: MyOrder; money: Money; uid: string; providers: PaymentProvider[] }) {
+/**
+ * What's next about money: the down payment and how long there is to pay it, a receipt being
+ * checked, or the balance to bring. Yellow only while it's the customer's turn.
+ */
+function MoneyNotice({ o, money, uid, providers, now }: { o: MyOrder; money: Money; uid: string; providers: PaymentProvider[]; now: number }) {
   const action = payAction(o.status, money);
-  if (!action) return null;
-  const text =
-    action.kind === "down"
-      ? `Pay the ${formatPeso(action.amount)} down payment so the shop can start making your order.`
-      : o.status === "ready"
-        ? providers.length
-          ? `Your order is ready. Pay the ${formatPeso(action.amount)} balance online now, or in cash when you pick it up.`
-          : `Your order is ready. Pay the ${formatPeso(action.amount)} balance when you pick it up.`
-        : `There’s a ${formatPeso(action.amount)} balance left on this order.`;
+  const d = o.deadline;
+  const late = isLate(d, now);
+  const online = canPay(o.status, money, d, now) && providers.length > 0;
+
+  let title: string;
+  let text: React.ReactNode;
+  if (money.waiting > 0) {
+    title = `The shop is checking your ${formatPeso(money.waiting)} payment. `;
+    text = `${d ? "Your time to pay is paused until then. " : ""}You’ll get a notification with the answer.`;
+  } else if (!action) return null;
+  else if (action.kind === "balance") {
+    title = `${formatPeso(action.amount)} balance to pay. `;
+    text = o.status === "ready" ? "Your order is ready. Pay the rest at the shop when you pick it up." : "Pay it at the shop.";
+  } else if (late && money.paid > 0) {
+    title = "The time to pay is up. ";
+    text = `The shop has ${formatPeso(money.paid)} of the ${formatPeso(money.down)} down payment and will decide whether to give you more time. Message the shop if you need it.`;
+  } else if (late) {
+    title = "The time to pay ran out. ";
+    text = "This order is being cancelled. Message the shop if you already paid.";
+  } else {
+    title = d ? `Pay by ${ticketTime(d.by)} (${timeLeft(d.by, now).toLowerCase()}). ` : "Down payment needed. ";
+    text = (
+      <>
+        {money.paid > 0 ? `The shop received ${formatPeso(money.paid)}. Pay the other ${formatPeso(action.amount)}` : `Pay at least ${formatPeso(action.amount)}`}
+        {providers.length > 0 ? " online or at the shop" : " at the shop"}
+        {d ? ", or the order won’t go ahead." : ` so the shop can ${o.kind === "ready" ? "set it aside" : "start making your order"}.`}
+      </>
+    );
+  }
+  const live = money.waiting === 0;
   return (
-    <div role="status" className="pay-notice mt-6 flex flex-col gap-4 rounded-2xl px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div
+      role="status"
+      className={`${live ? "pay-notice" : "bg-ground-2 shadow-[inset_0_0_0_1px_var(--line)]"} mt-6 flex flex-col gap-4 rounded-2xl px-5 py-4 sm:flex-row sm:items-center sm:justify-between`}
+    >
       <p className="flex items-start gap-3 text-[0.9375rem] leading-relaxed text-ink">
         {/* The live lamp: yellow means "now", and what's live here is money the customer owes. */}
-        <span aria-hidden="true" className="lamp mt-1.5 shrink-0" data-state="live" />
+        {live && <span aria-hidden="true" className="lamp mt-1.5 shrink-0" data-state="live" />}
         <span>
-        <span className="font-semibold">{action.kind === "down" ? "Down payment needed. " : "Balance due. "}</span>
-        {text}
+          <span className="tabular font-semibold">{title}</span>
+          {text}
         </span>
       </p>
-      {providers.length > 0 && (
-        <PayModal orderId={o.id} orderNumber={o.order_number} uid={uid} money={money} providers={providers} trigger={`Pay ${formatPeso(action.amount)}`} />
-      )}
+      {online && <PayModal orderId={o.id} orderNumber={o.order_number} uid={uid} money={money} providers={providers} trigger="Pay online" timed={d !== null} />}
+    </div>
+  );
+}
+
+/** Why an order isn't going ahead, and what the customer can do. */
+function ClosedNotice({ o }: { o: MyOrder }) {
+  // The first cancelled entry has the reason; later ones are refunds.
+  const stop = o.history.find((h) => h.status === "cancelled");
+  const declined = o.status === "declined";
+  const reason = declined ? o.decline_reason : stop?.byCustomer ? null : stop?.note;
+  // An unpaid checkout goes back in the cart; a paid one is for the shop to settle.
+  const paid = o.payments.some((p) => p.status === "verified");
+  const link = "font-semibold text-ink underline underline-offset-4 hover:no-underline";
+  return (
+    <div className="rounded-2xl bg-ground-2 px-5 py-4 shadow-[inset_0_0_0_1px_var(--line)]">
+      <p className="text-[1rem] font-semibold text-ink">
+        {declined ? "The shop declined this request" : stop?.automatic ? "This order was cancelled because it wasn’t paid in time" : `This ${o.shop ? "order" : "request"} was cancelled`}
+      </p>
+      {reason && !stop?.automatic && <p className="mt-1 text-[0.9375rem] text-ink-2">“{reason}”</p>}
+      <p className="mt-2 text-[0.9375rem] leading-relaxed text-ink-2">
+        {paid ? (
+          "Ask the shop about what you paid."
+        ) : o.shop ? (
+          <>
+            Its items are back in your cart, so you can check out again.{" "}
+            <Link href="/cart" className={link}>
+              Go to your cart
+            </Link>
+          </>
+        ) : (
+          <>
+            You can send a new request any time.{" "}
+            <Link href="/orders/new" className={link}>
+              Request a custom order
+            </Link>
+          </>
+        )}
+      </p>
     </div>
   );
 }
@@ -126,6 +200,8 @@ export function OrderDetailView({
   uid,
   providers,
   pickup,
+  qr,
+  now,
 }: {
   order: MyOrder;
   flash: "sent" | "saved" | null;
@@ -133,6 +209,10 @@ export function OrderDetailView({
   /** The providers the shop takes online. */
   providers: PaymentProvider[];
   pickup: PickupInfo;
+  /** The QR code of a checked-out order's ticket, while the counter still takes it. */
+  qr: string | null;
+  /** The visit's clock, for the time left to pay. */
+  now: number;
 }) {
   const garments = fromLines(o.lines);
   const pieces = garments.reduce((sum, g) => sum + piecesOf(g), 0);
@@ -141,8 +221,6 @@ export function OrderDetailView({
   const money = moneyOf(o.total_price, o.payments);
   const started = ["in_progress", "ready", "completed"].includes(o.status);
   const events = productionEvents(o);
-  const action = money ? payAction(o.status, money) : null;
-  const waiting = money && money.waiting > 0;
 
   return (
     <div className={pageShell}>
@@ -166,7 +244,7 @@ export function OrderDetailView({
           <div>
             <h1 className="voice-display tabular text-[clamp(2rem,4.5vw,3rem)]">{o.order_number}</h1>
             <p className="mt-1.5 text-[0.9375rem] text-ink-2">
-              {o.team_name ? `${o.team_name} · ` : ""}Sent {shortDate(o.created_at)}
+              {o.team_name ? `${o.team_name} · ` : ""}{o.shop ? "Checked out" : "Sent"} {shortDate(o.created_at)}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -175,33 +253,15 @@ export function OrderDetailView({
               detail={{ order: { id: o.id, number: o.order_number } }}
               className="h-10 rounded-full px-4 text-[0.9375rem] font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line)] hover:bg-ground-2"
             />
-            <StatusPill status={o.status} />
+            <StatusPill status={o.status} shop={o.shop} />
           </div>
         </header>
 
         <div className="mt-6">
-          {closed ? (
-            <div className="rounded-2xl bg-ground-2 px-5 py-4 shadow-[inset_0_0_0_1px_var(--line)]">
-              <p className="text-[1rem] font-semibold text-ink">{o.status === "declined" ? "The shop declined this request" : "This request was cancelled"}</p>
-              {o.status === "declined" && o.decline_reason && <p className="mt-1 text-[0.9375rem] text-ink-2">“{o.decline_reason}”</p>}
-              <p className="mt-2 text-[0.9375rem] text-ink-2">
-                You can send a new request any time.{" "}
-                <Link href="/orders/new" className="font-semibold text-ink underline underline-offset-4 hover:no-underline">
-                  Request a custom order
-                </Link>
-              </p>
-            </div>
-          ) : (
-            <StageStrip status={o.status} />
-          )}
+          {closed ? <ClosedNotice o={o} /> : <StageStrip status={o.status} first={o.shop ? "Ordered" : "Sent"} shop={o.shop} kind={o.kind} />}
         </div>
 
-        {money && <ActionNotice o={o} money={money} uid={uid} providers={providers} />}
-        {waiting && !action && (
-          <p className="mt-5 text-[0.9375rem] text-ink-2">
-            Your <span className="tabular font-semibold text-ink">{formatPeso(money!.waiting)}</span> payment is being checked by the shop.
-          </p>
-        )}
+        {money && !closed && <MoneyNotice o={o} money={money} uid={uid} providers={providers} now={now} />}
 
         {pending && (
           <>
@@ -222,8 +282,20 @@ export function OrderDetailView({
 
         <div className="mt-12 grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-14">
           <div className="flex min-w-0 flex-col gap-12">
+            {qr && o.ticketCode && (
+              <TicketBoard
+                code={o.ticketCode}
+                qr={qr}
+                live
+                facts={[
+                  { term: "Order", value: o.order_number },
+                  ...(money ? [{ term: o.status === "ready" ? "Balance" : "To pay", value: money.total - money.paid > 0 ? formatPeso(money.total - money.paid) : "Paid in full" }] : []),
+                ]}
+              />
+            )}
+
             {/* How it's being made */}
-            {!pending && !closed && (
+            {!pending && !closed && o.kind === "made" && (
               <section aria-labelledby="making-title">
                 <SectionTitle id="making-title">Production</SectionTitle>
                 {!started && <p className="mt-3 text-[0.9375rem] text-ink-2">Production starts once the down payment is in. Each step shows here as the shop finishes it.</p>}
@@ -289,7 +361,27 @@ export function OrderDetailView({
               </section>
             )}
 
-            {/* What they asked for */}
+            {/* What they checked out, or what they asked for */}
+            {o.shop && (
+              <section aria-labelledby="items-title">
+                <SectionTitle id="items-title" aside={<span className="tabular text-[0.9375rem] font-semibold text-ink-2">{pieces} {pieces === 1 ? "piece" : "pieces"}</span>}>
+                  Items
+                </SectionTitle>
+                <OrderLines lines={o.priced} />
+              </section>
+            )}
+            {o.shop && (o.team_name || o.needed_by || o.notes) && (
+              <section aria-labelledby="team-title">
+                <SectionTitle id="team-title">Team details</SectionTitle>
+                <dl className="divide-y divide-line">
+                  {o.team_name && <Row term="Team">{o.team_name}</Row>}
+                  {o.needed_by && <Row term="Needed by">{dayDate(o.needed_by)}</Row>}
+                  {o.notes && <Row term="Names and numbers">{<span className="whitespace-pre-line">{o.notes}</span>}</Row>}
+                </dl>
+              </section>
+            )}
+            {!o.shop && (
+            <>
             <section aria-labelledby="request-title">
               <SectionTitle id="request-title">Your request</SectionTitle>
               <dl className="divide-y divide-line">
@@ -360,6 +452,8 @@ export function OrderDetailView({
                 ))}
               </ul>
             </section>
+            </>
+            )}
           </div>
 
           <aside className="flex min-w-0 flex-col gap-12">
@@ -425,6 +519,9 @@ export function OrderDetailView({
                           </span>
                           <PaymentPill status={p.status} />
                         </div>
+                        {p.sentAmount !== null && p.sentAmount !== p.amount && (
+                          <p className="mt-1.5 text-[0.875rem] leading-relaxed text-ink-2">You sent {formatPeso(p.sentAmount)}. This is what reached the shop’s account.</p>
+                        )}
                         {p.status === "rejected" && p.rejection_reason && (
                           <p className="mt-1.5 text-[0.875rem] leading-relaxed text-ink-2">“{p.rejection_reason}”</p>
                         )}
@@ -433,14 +530,20 @@ export function OrderDetailView({
                   </ul>
                 )}
 
-                {!action && canPay(o.status, money) && providers.length > 0 && (
-                  <div className="mt-5">
-                    <PayModal orderId={o.id} orderNumber={o.order_number} uid={uid} money={money} providers={providers} trigger="Pay online" tone="outline" />
-                  </div>
+                {money.left > 0 && !closed && (
+                  <p className="mt-3 text-[0.8125rem] leading-relaxed text-ink-2">
+                    {money.downLeft > 0
+                      ? `Half or the full amount can be paid ${providers.length > 0 ? "online or " : ""}at the shop. The rest is paid at the shop when you pick it up.`
+                      : "The rest is paid at the shop when you pick it up."}
+                  </p>
                 )}
-                {canPay(o.status, money) && (
-                  <p className="mt-3 text-[0.8125rem] leading-relaxed text-ink-2">You can also pay cash at the counter; staff record it there.</p>
-                )}
+              </section>
+            )}
+
+            {o.status === "accepted" && (
+              <section aria-labelledby="shop-title">
+                <SectionTitle id="shop-title">At the shop</SectionTitle>
+                <ShopDetails />
               </section>
             )}
 
@@ -451,7 +554,7 @@ export function OrderDetailView({
                 {o.status === "ready" ? (
                   <div className="mt-3 text-[0.9375rem] leading-relaxed">
                     <p className="text-ink">
-                      Bring your order number, <span className="tabular font-semibold">{o.order_number}</span>, to the shop.
+                      {o.ticketCode ? "Show your ticket" : "Bring your order number"}, <span className="tabular font-semibold">{o.ticketCode ?? o.order_number}</span>, {o.ticketCode ? "at" : "to"} the shop.
                     </p>
                     <p className="mt-3 flex items-start gap-2 text-ink">
                       <MapPin aria-hidden="true" className="mt-1 size-4 shrink-0 text-ink-2" />
@@ -476,7 +579,7 @@ export function OrderDetailView({
                 {[...o.history].reverse().map((h) => (
                   <li key={h.id} className="border-b border-line py-3">
                     <p className="flex items-baseline justify-between gap-3 text-[0.9375rem]">
-                      <span className="font-semibold text-ink">{historyTitle(h)}</span>
+                      <span className="font-semibold text-ink">{historyTitle(h, o.shop)}</span>
                       <span className="tabular shrink-0 text-[0.8125rem] text-ink-2">{when(h.created_at)}</span>
                     </p>
                     {historyNote(h) && (

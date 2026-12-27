@@ -50,9 +50,19 @@ function Answer({ order: o }: { order: ShopOrder }) {
             : t?.status === "paid"
               ? "Paid at the counter."
               : t?.status === "ordered"
-                ? "Taken as an order at the counter."
+                ? t.orderId
+                  ? "Its payment, production, and pickup are on the order."
+                  : "Taken as an order at the counter."
                 : ""}
         </p>
+        {t?.orderId && (
+          <Link
+            href={`/admin/orders/${t.orderId}`}
+            className="press mt-3 inline-flex h-11 items-center rounded-xl bg-ink px-5 text-[0.9375rem] font-semibold text-ground hover:opacity-90"
+          >
+            Open the order
+          </Link>
+        )}
       </>
     );
   }
@@ -112,7 +122,7 @@ export function ApprovalView({ order: o, isOwner, now, backView }: { order: Shop
                   ) : (
                     <p className="mb-4 max-w-[60ch] text-[0.9375rem] leading-relaxed text-ink-2">
                       {o.kind === "design" ? "Check that you have the cloth and can make this design." : "Check that the items are on the rack. Approving sets them aside."} The
-                      customer then gets a ticket and has {PAY_DAYS} days to pay at least {formatPeso(downPaymentOf(total))}.
+                      customer then gets a ticket and has {PAY_DAYS} days to pay at least {formatPeso(downPaymentOf(total))}, online or at the shop.
                     </p>
                   )}
                   <ApprovalActions id={o.id} blocked={problems.length > 0} />

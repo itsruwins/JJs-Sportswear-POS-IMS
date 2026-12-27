@@ -66,7 +66,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
           <p className="mt-2 max-w-[60ch] text-[0.9375rem] text-ink-2">
             <span className="print-only">{SHOP.name}, Legazpi City. </span>As of {asOf}.{" "}
             {tab === "sales"
-              ? "Shelf sales and custom-order payments, less refunds; voided sales aren’t counted."
+              ? "Shelf sales and order payments, less refunds; voided sales aren’t counted."
               : "Values use selling prices; archived products and hidden sizes aren’t counted."}
           </p>
         </div>

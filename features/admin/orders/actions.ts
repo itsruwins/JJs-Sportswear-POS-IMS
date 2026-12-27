@@ -1,14 +1,16 @@
 "use server";
 
 import { PRODUCTION_MIGRATION, STEPS, type OrderStatus, type Step } from "./data";
-import { ownerSession } from "@/features/admin/shell/session";
+import { ownerSession, requireStaff } from "@/features/admin/shell/session";
+import { fetchCatalog } from "@/features/shared/catalog/catalog";
+import { DEADLINES_MIGRATION, EXTRA_DAYS, type OrderKind } from "@/features/shared/orders/model";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STEP_IDS = STEPS.map((s) => s.id);
 
 export type OrderResult = { ok: true; message?: string } | { ok: false; message: string; stale?: boolean };
 
-type DbError = { code?: string; message?: string } | null;
+type DbError = { code?: string; message?: string; details?: string | null } | null;
 
 /** Plain sentences for what the database refuses. */
 function explain(error: DbError, fallback: string): OrderResult {
@@ -16,6 +18,14 @@ function explain(error: DbError, fallback: string): OrderResult {
   if (error?.code === "PGRST202" || error?.code === "PGRST205") {
     return { ok: false, message: `This needs the latest database update (${PRODUCTION_MIGRATION}).` };
   }
+  const items = error?.details?.match(/^items:([a-z]+)$/)?.[1];
+  if (items === "stock") return { ok: false, message: `There isn’t enough in stock: ${text}.` };
+  if (items === "paid") return { ok: false, message: "The new total can’t be less than what the customer already paid." };
+  if (items === "unavailable") return { ok: false, message: "One of those items isn’t sold anymore. Take it off and try again." };
+  if (items === "waiting") return { ok: false, message: "The customer sent a receipt. Check it first, then change the items.", stale: true };
+  if (items === "state") return { ok: false, message: "This order’s items can’t change anymore. The page now shows the latest.", stale: true };
+  if (items) return { ok: false, message: "Keep at least one item, with 1 to 99 pieces each." };
+  if (error?.details === "deadline:none") return { ok: false, message: "This order isn’t waiting for its down payment anymore. The page now shows the latest.", stale: true };
   if (/Finish every production step/i.test(text)) return { ok: false, message: "Tick off every production step before marking it ready." };
   const down = text.match(/Record the down payment \(₱([\d.]+)\)/);
   if (down) return { ok: false, message: `Production starts once the down payment (₱${Number(down[1]).toLocaleString("en-PH")}) is paid. Record it under Price and payments.`, stale: true };
@@ -73,8 +83,13 @@ export async function savePrice(id: string, from: OrderStatus, total: number): P
 export async function acceptOrder(id: string, total: number): Promise<OrderResult> {
   const p = price(total);
   if (p === null || p === 0) return { ok: false, message: "Enter the order’s total price to accept it." };
-  const result = await move(id, "pending", { total_price: p, status: "accepted" }, "We couldn’t accept the order. Try again.");
-  return result.ok ? { ok: true, message: "Order accepted. The customer has been told." } : result;
+  const session = await ownerSession();
+  if (!session) return OWNER_ONLY;
+  if (!validId(id)) return { ok: false, message: "That order doesn’t exist." };
+  const { error } = await session.supabase.rpc("accept_custom_order", { p_order_id: id, p_total: p });
+  if (error?.code === "PGRST202") return { ok: false, message: `Accepting orders needs the latest database update (${DEADLINES_MIGRATION}).` };
+  if (error) return explain(error, "We couldn’t accept the order. Try again.");
+  return { ok: true, message: "Order accepted. The customer has 5 days to pay at least half." };
 }
 
 export async function declineOrder(id: string, reason: string): Promise<OrderResult> {
@@ -102,9 +117,68 @@ export async function backToProduction(id: string, reason: string): Promise<Orde
   return { ok: true, message: "Back in production. The customer has been told it needs a little more work." };
 }
 
+/** Hands a ready order over. Staff can do this for checked-out orders; the owner for any order. */
 export async function completeOrder(id: string): Promise<OrderResult> {
-  const result = await move(id, "ready", { status: "completed" }, "We couldn’t complete the order. Try again.");
-  return result.ok ? { ok: true, message: "Order completed." } : result;
+  const { supabase, profile } = await requireStaff();
+  if (!validId(id)) return { ok: false, message: "That order doesn’t exist." };
+  const { error } = await supabase.rpc("hand_over_order", { p_order_id: id });
+  // Before the deadlines update: the owner completes it as always.
+  if (error?.code === "PGRST202" && profile.role === "owner") {
+    const result = await move(id, "ready", { status: "completed" }, "We couldn’t complete the order. Try again.");
+    return result.ok ? { ok: true, message: "Order completed." } : result;
+  }
+  if (error) return explain(error, "We couldn’t complete the order. Try again.");
+  return { ok: true, message: "Order completed." };
+}
+
+/** The owner gives a customer 1, 3, or 5 more days to pay. */
+export async function extendPayment(id: string, days: number): Promise<OrderResult> {
+  const session = await ownerSession();
+  if (!session) return { ok: false, message: "Only the owner can give more time." };
+  if (!validId(id)) return { ok: false, message: "That order doesn’t exist." };
+  if (!(EXTRA_DAYS as readonly number[]).includes(days)) return { ok: false, message: "Pick 1, 3, or 5 days." };
+  const { error } = await session.supabase.rpc("extend_payment", { p_order_id: id, p_days: days });
+  if (error) return explain(error, "We couldn’t add the time. Try again.");
+  return { ok: true, message: `${days} more ${days === 1 ? "day" : "days"} given. The customer has been told.` };
+}
+
+export type ItemChoice = { variantId: string; name: string; size: string | null; color: string | null; price: number; /** Null for designs, which keep no stock. */ stock: number | null };
+
+/** Items the owner can add to a checked-out order: the same kind, by name. */
+export async function findItems(kind: OrderKind, query: string): Promise<{ ok: true; items: { name: string; choices: ItemChoice[] }[] } | { ok: false; message: string }> {
+  const session = await ownerSession();
+  if (!session) return { ok: false, message: "Only the owner can change an approved order." };
+  const needle = typeof query === "string" ? query.trim().toLowerCase().slice(0, 80) : "";
+  if (needle.length < 2) return { ok: true, items: [] };
+  const { products, error } = await fetchCatalog(session.supabase);
+  if (error) return { ok: false, message: "We couldn’t load the items. Try again." };
+  const items = products
+    .filter((p) => p.is_active && p.made_to_order === (kind === "made") && p.name.toLowerCase().includes(needle))
+    .map((p) => ({
+      name: p.name,
+      choices: p.variants
+        .filter((v) => v.is_active)
+        .map((v) => ({ variantId: v.id, name: p.name, size: v.size, color: v.color, price: v.price, stock: p.made_to_order ? null : v.stock_quantity })),
+    }))
+    .filter((p) => p.choices.length > 0)
+    .slice(0, 6);
+  return { ok: true, items };
+}
+
+/** The owner changes a checked-out order's items at the counter. `items` is the whole order as it should be. */
+export async function changeItems(id: string, items: { variantId: string; quantity: number }[]): Promise<OrderResult> {
+  const session = await ownerSession();
+  if (!session) return { ok: false, message: "Only the owner can change an approved order." };
+  if (!validId(id)) return { ok: false, message: "That order doesn’t exist." };
+  if (!Array.isArray(items) || !items.length || items.length > 200 || items.some((i) => !validId(i?.variantId) || !Number.isInteger(i?.quantity) || i.quantity < 1 || i.quantity > 99)) {
+    return { ok: false, message: "Keep at least one item, with 1 to 99 pieces each." };
+  }
+  const { error } = await session.supabase.rpc("change_order_items", {
+    p_order_id: id,
+    p_items: items.map((i) => ({ variant_id: i.variantId, quantity: i.quantity })),
+  });
+  if (error) return explain(error, "We couldn’t change the items. Nothing was saved; try again.");
+  return { ok: true, message: "Items changed. The customer has been told the new total." };
 }
 
 export async function cancelOrder(id: string, reason: string): Promise<OrderResult> {

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { REQUESTS_MIGRATION } from "./data";
 import { formatPeso } from "@/features/shared/catalog/catalog";
-import { MAX_REFERENCES, moneyOf, canPay, type MyPayment, type OrderLine, type OrderStatus } from "./model";
+import { MAX_REFERENCES, moneyOf, canPay, payChoices, type MyPayment, type OrderLine, type OrderStatus } from "./model";
 import { fetchProviders } from "@/features/shared/payments/data";
 import { cleanReference, referenceFits, referenceLength } from "@/features/shared/payments/model";
 import { requireCustomer } from "@/features/customer/shell/session";
@@ -89,12 +89,15 @@ export async function cancelRequest(orderId: string, reason: string): Promise<Re
   return { ok: true, id: orderId };
 }
 
+const CLOSED = "This order isn’t taking online payments. Refresh the page to see where it is.";
+
 export type PayResult = { ok: true } | { ok: false; message: string; field?: "amount" | "reference" | "proof" };
 
 /**
- * The customer's GCash payment: amount (up to what's still owed), the 13-digit reference,
+ * The customer's online payment: half or everything (see payChoices), the reference number,
  * and the screenshot already uploaded to payment-proofs/{customer}/{order}/. It's saved as
- * "submitted" for the shop to verify; RLS allows only that, and only on accepted orders.
+ * "submitted" for staff to check; RLS allows only that, and the database checks the amount
+ * and the time again on orders with a deadline.
  */
 export async function submitPayment(orderId: string, amount: number, provider: string, reference: string, proofPath: string): Promise<PayResult> {
   if (typeof orderId !== "string" || !UUID.test(orderId)) return { ok: false, message: "That order doesn’t exist anymore." };
@@ -118,7 +121,6 @@ export async function submitPayment(orderId: string, amount: number, provider: s
     return { ok: false, field: "proof", message: "Add a screenshot of your receipt." };
   }
   const value = typeof amount === "number" && Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
-  if (value <= 0) return { ok: false, field: "amount", message: "Enter how much you sent." };
 
   // Check against the order as it is now, not as the page last showed it.
   const { data: order } = await supabase
@@ -131,11 +133,11 @@ export async function submitPayment(orderId: string, amount: number, provider: s
     order.total_price === null ? null : Number(order.total_price),
     (order.payments ?? []).map((p) => ({ amount: Number(p.amount), status: p.status })),
   );
-  if (!canPay(order.status, money) || !money) {
-    return { ok: false, message: "This order isn’t taking payments right now. Refresh the page to see where it is." };
-  }
-  if (value > money.left) {
-    return { ok: false, field: "amount", message: `That’s more than the ${formatPeso(money.left)} still to pay.` };
+  // The database has the deadline: it answers 'pay:late' when the time ran out.
+  if (!canPay(order.status, money, null, 0) || !money) return { ok: false, message: CLOSED };
+  const choices = payChoices(money);
+  if (!choices.some((c) => c.value === value)) {
+    return { ok: false, field: "amount", message: `Pay ${choices.map((c) => formatPeso(c.value)).join(" or ")}. Refresh the page if you see another amount.` };
   }
 
   const { error } = await supabase.from("payments").insert({
@@ -153,7 +155,10 @@ export async function submitPayment(orderId: string, amount: number, provider: s
       return { ok: false, field: "reference", message: "That reference number is already on another payment. Check the number on your receipt." };
     }
     if (error.details === "payment:reference") return { ok: false, field: "reference", message: `That doesn’t look like a ${chosen.name} reference number. Check your receipt.` };
-    if (error.code === "42501") return { ok: false, message: "This order isn’t taking payments right now. Refresh the page to see where it is." };
+    if (error.details === "pay:late") return { ok: false, message: "The time to pay ran out, so this can’t be sent. If you already sent the money, message the shop." };
+    if (error.details === "pay:waiting") return { ok: false, message: "The shop is still checking your last payment. You’ll get a notification with the answer." };
+    if (error.details === "pay:amount") return { ok: false, field: "amount", message: "The amount to pay changed. Refresh the page and try again." };
+    if (error.details === "pay:at_shop" || error.code === "42501") return { ok: false, message: CLOSED };
     return { ok: false, message: "We couldn’t send that just now. Check your connection and try again." };
   }
   revalidatePath("/orders");

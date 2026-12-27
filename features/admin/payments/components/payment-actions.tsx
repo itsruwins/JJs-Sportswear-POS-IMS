@@ -171,7 +171,8 @@ export function RecordPayment({
           reset();
           setOpen(true);
         }}
-        className={primary}
+        // A receipt waiting for review is the next step, not more money.
+        className={waiting > 0 ? outline : primary}
       >
         <Plus aria-hidden="true" className="size-4" strokeWidth={2.5} />
         Record a payment
@@ -340,17 +341,50 @@ export function RecordPayment({
   );
 }
 
-/** Verify or reject a payment a customer sent. */
-export function ReviewPayment({ paymentId, canVerify = true }: { paymentId: string; canVerify?: boolean }) {
+/** Verify a payment a customer sent, for what really arrived, or reject it. */
+export function ReviewPayment({ paymentId, amount, due, canVerify = true }: { paymentId: string; /** What the customer said they sent. */ amount: number; due: number; canVerify?: boolean }) {
   const { busy, result, run } = useAction(paymentId);
   const [rejecting, setRejecting] = useState(false);
+  const fieldId = useId();
+  const [received, setReceived] = useState(String(amount));
+  const value = parseAmount(received);
+  const over = value > due;
   return (
     <div>
+      {canVerify && (
+        <div className="mb-4">
+          <label htmlFor={fieldId} className="text-[0.875rem] font-semibold text-ink">
+            Amount that arrived
+          </label>
+          <div className="relative mt-1.5 max-w-[16rem]">
+            <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[1rem] text-ink-2">
+              ₱
+            </span>
+            <input
+              id={fieldId}
+              inputMode="decimal"
+              autoComplete="off"
+              value={received}
+              onChange={(e) => setReceived(e.target.value.replace(/[^\d.,]/g, ""))}
+              aria-invalid={over || undefined}
+              aria-describedby={`${fieldId}-hint`}
+              className="auth-input tabular pl-9 pr-4 text-[1.125rem]"
+            />
+          </div>
+          <p id={`${fieldId}-hint`} aria-live="polite" className="mt-1.5 max-w-[48ch] text-[0.8125rem] text-ink-2">
+            {over
+              ? `That’s more than the ${formatPeso(due)} still due.`
+              : value > 0 && value !== amount
+                ? `The customer said they sent ${formatPeso(amount)}. They’ll be told ${formatPeso(value)} was received, and what’s still needed.`
+                : "Change it if another amount reached the shop’s account."}
+          </p>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2.5">
         {canVerify && (
-          <button type="button" aria-disabled={!!busy} onClick={() => run("verify", () => verifyPayment(paymentId))} className={primary}>
+          <button type="button" disabled={value <= 0 || over} aria-disabled={!!busy} onClick={() => run("verify", () => verifyPayment(paymentId, value))} className={primary}>
             {busy === "verify" ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Check aria-hidden="true" className="size-4" strokeWidth={2.5} />}
-            Verify payment
+            Verify {value > 0 ? formatPeso(value) : "payment"}
           </button>
         )}
         <button type="button" aria-disabled={!!busy} onClick={() => !busy && setRejecting(true)} className={outline}>
@@ -361,7 +395,7 @@ export function ReviewPayment({ paymentId, canVerify = true }: { paymentId: stri
       <ReasonDialog
         open={rejecting}
         title="Reject this payment?"
-        body="The customer sees your reason and can send it again. Rejecting doesn’t change the order."
+        body="The customer sees your reason and can send it again. If they have a time to pay, it starts running again with at least 24 hours left."
         label="What’s wrong with it?"
         placeholder="For example: the reference number isn’t in our account history."
         confirm="Reject payment"

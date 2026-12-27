@@ -96,7 +96,7 @@ export function PaymentView({ payment: p, providers = [] }: { payment: PaymentDe
                 <PaymentReading paymentId={p.id} amount={p.amount} reference={p.reference} provider={p.provider} providers={providers} />
               )}
               <div className="mt-5">
-                <ReviewPayment paymentId={p.id} canVerify={orderTakesMoney && verifiable && !over} />
+                <ReviewPayment paymentId={p.id} amount={p.amount} due={due} canVerify={orderTakesMoney && verifiable && !over} />
               </div>
             </section>
           )}
@@ -155,6 +155,12 @@ export function PaymentView({ payment: p, providers = [] }: { payment: PaymentDe
             <dd className="text-right text-ink">{methodLine(p)}</dd>
             <dt className="text-ink-2">{atCounter(p) ? "Received" : "Sent"}</dt>
             <dd className="tabular text-right text-ink">{when(p.created_at)}</dd>
+            {p.sentAmount !== null && p.sentAmount !== p.amount && (
+              <>
+                <dt className="text-ink-2">Customer said</dt>
+                <dd className="tabular text-right text-ink">{formatPeso(p.sentAmount)}</dd>
+              </>
+            )}
             {p.verified_at && (
               <>
                 <dt className="text-ink-2">{p.status === "rejected" ? "Rejected by" : atCounter(p) ? "Recorded by" : "Verified by"}</dt>
@@ -191,7 +197,7 @@ function PaymentSlip({ payment: p, after }: { payment: PaymentDetail; after: num
       className="receipt relative mx-auto w-full max-w-[24rem] bg-card px-6 py-7 text-[0.875rem] leading-snug text-card-ink shadow-[inset_0_0_0_1px_var(--line)]"
     >
       <SlipHeader>
-        <p className="mt-3 font-semibold">Custom order payment</p>
+        <p className="mt-3 font-semibold">Order payment</p>
       </SlipHeader>
 
       <dl className="receipt-rule mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 pt-4 text-[0.8125rem]">

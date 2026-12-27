@@ -241,7 +241,11 @@ export function DesignOrderScreen({
     setLooking(code);
     try {
       const r = await loadTicket(code);
-      if (!r.ok) setTicketMsg(r.message);
+      if (!r.ok) {
+        setTicketMsg(r.message);
+        // An approved order: take its payment or hand it over on its own page. What's here stays saved.
+        if (r.orderId) router.push(`/admin/orders/${r.orderId}?from=pos`);
+      }
       // A ready-made ticket is charged as a sale: the Shelf tab loads it.
       else if (r.ticket.kind === "ready") router.push(`/admin/pos?ticket=${r.ticket.code}`);
       else if (count || hasBuyerName(buyer) || buyer.phone.trim() || ticket) setPending(r.ticket);

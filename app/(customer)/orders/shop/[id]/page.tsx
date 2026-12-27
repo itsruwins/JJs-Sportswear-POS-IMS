@@ -26,7 +26,7 @@ export default async function ShopOrderPage({ params }: PageProps<"/orders/shop/
     );
   }
   if (!order) notFound();
-  // Once it's approved, the ticket is the order: the code to show, and when to pay by.
+  // Once it's approved, its ticket leads to the order: the code to show, and when to pay by.
   if (order.ticketCode) redirect(`/orders/tickets/${order.ticketCode}`);
   return (
     <>

@@ -40,3 +40,32 @@ export function runsOf<L extends ShopOrderLine>(lines: L[]) {
     return { ...r, lines: [...r.lines].sort((a, b) => order.indexOf(a.size ?? "") - order.indexOf(b.size ?? "")) };
   });
 }
+
+/** The order behind an approved checkout, its deadline, and paying online arrive with this update. */
+export const DEADLINES_MIGRATION = "supabase/migrations/20261102000000_order_deadlines.sql";
+
+/** What a paid order does next: 'made' goes through production, 'ready' comes off the shelf. */
+export type OrderKind = "made" | "ready";
+
+/** The time to pay the first half. Null on orders without one, and once the half is paid. */
+export type Deadline = {
+  by: string;
+  /** A receipt is being checked, so the time isn't running. */
+  paused: boolean;
+};
+
+/** Days the owner can add to a deadline at a time, as the database allows. */
+export const EXTRA_DAYS = [1, 3, 5] as const;
+
+export const deadlineOf = (o: { pay_by: string | null; pay_left: string | null }): Deadline | null => (o.pay_by ? { by: o.pay_by, paused: o.pay_left !== null } : null);
+
+/** The time ran out: an unpaid order is about to be cancelled, a partly paid one waits for the owner. */
+export const isLate = (d: Deadline | null, now: number) => !!d && !d.paused && new Date(d.by).getTime() <= now;
+
+/** "3 days left", "5 hours left": rounded down, so it never promises time that isn't there. */
+export function timeLeft(by: string, now: number) {
+  const hours = Math.floor((new Date(by).getTime() - now) / 3_600_000);
+  if (hours >= 24) return `${Math.floor(hours / 24)} ${hours < 48 ? "day" : "days"} left`;
+  if (hours >= 1) return `${hours} ${hours === 1 ? "hour" : "hours"} left`;
+  return "Less than an hour left";
+}

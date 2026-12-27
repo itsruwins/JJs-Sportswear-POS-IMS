@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { LiveRefresh } from "@/features/shared/ui/live-refresh";
 import { pageShell } from "@/features/customer/shell/components/page-parts";
 import { normalizeTicketCode, ticketState } from "@/features/shared/tickets/model";
@@ -31,6 +31,8 @@ export default async function TicketPage({ params }: PageProps<"/orders/tickets/
     );
   }
   if (!ticket) notFound();
+  // An approved order has one page, with this code on it.
+  if (ticket.approved && ticket.order) redirect(`/orders/${ticket.order.id}`);
 
   // The page is rendered per request, so the clock here is the visit's.
   // eslint-disable-next-line react-hooks/purity

@@ -85,7 +85,7 @@ export function SalesChart({ series, bucket }: { series: SeriesPoint[]; bucket: 
                 }}
                 role="img"
                 tabIndex={i === focusIndex ? 0 : -1}
-                aria-label={`${s.label}: ${formatPeso(s.revenue)}, ${s.sales} ${s.sales === 1 ? "sale" : "sales"}${s.orders ? `, ${formatPeso(s.orders)} from custom orders` : ""}`}
+                aria-label={`${s.label}: ${formatPeso(s.revenue)}, ${s.sales} ${s.sales === 1 ? "sale" : "sales"}${s.orders ? `, ${formatPeso(s.orders)} from orders` : ""}`}
                 onPointerEnter={() => setActive(i)}
                 onFocus={() => {
                   setActive(i);

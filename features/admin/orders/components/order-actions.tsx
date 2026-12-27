@@ -3,7 +3,7 @@
 import { uuid } from "@/lib/uuid";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ImagePlus, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
+import { CalendarPlus, Check, ImagePlus, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import {
   acceptOrder,
   addPhoto,
@@ -11,6 +11,7 @@ import {
   cancelOrder,
   completeOrder,
   declineOrder,
+  extendPayment,
   markReady,
   removePhoto,
   reprintOrder,
@@ -21,6 +22,7 @@ import {
 import { prepareForUpload } from "@/features/shared/photos/prepare-upload";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { downPayment, STEPS, type OrderStatus, type Step } from "@/features/admin/orders/data";
+import { EXTRA_DAYS, PAY_DAYS } from "@/features/shared/orders/model";
 import { createClient } from "@/lib/supabase/client";
 
 const primary = "press inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-action px-5 text-[0.9375rem] font-semibold text-action-ink hover:bg-action-deep disabled:opacity-50";
@@ -255,6 +257,7 @@ export function ReviewPanel({ id, status, price }: { id: string; status: OrderSt
       </div>
       <p id={`${priceId}-hint`} className="mt-1.5 text-[0.8125rem] text-ink-2">
         {valid ? `Down payment (50%): ${formatPeso(downPayment(amount))}` : "The whole order, all items. The down payment is half."}
+        {status === "pending" && ` The customer gets ${PAY_DAYS} days to pay it.`}
       </p>
 
       <div className="mt-4 flex flex-wrap gap-2.5">
@@ -391,20 +394,45 @@ export function ProductionChecklist({
   );
 }
 
+/** Owner: 1, 3, or 5 more days to pay, as many times as needed. The customer is told. */
+export function ExtendPayment({ id }: { id: string }) {
+  const { busy, result, run } = useAction(id);
+  const labelId = useId();
+  return (
+    <div>
+      <p id={labelId} className="flex items-center gap-2 text-[0.875rem] font-semibold text-ink">
+        <CalendarPlus aria-hidden="true" className="size-4 text-ink-2" />
+        Give more time
+      </p>
+      <div role="group" aria-labelledby={labelId} className="mt-2 flex flex-wrap gap-2">
+        {EXTRA_DAYS.map((d) => (
+          <button key={d} type="button" aria-disabled={!!busy} onClick={() => run(`extend-${d}`, () => extendPayment(id, d))} className={outline}>
+            {busy === `extend-${d}` && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
+            {d} {d === 1 ? "day" : "days"}
+          </button>
+        ))}
+      </div>
+      <Outcome result={result} />
+    </div>
+  );
+}
+
 /** Ready orders: hand over, or reopen production (with what needs fixing) if something turns up. */
-export function HandoverPanel({ id, balanceDue = 0 }: { id: string; balanceDue?: number }) {
+export function HandoverPanel({ id, balanceDue = 0, canReopen = true }: { id: string; balanceDue?: number; /** Made orders, by the owner; ready-made items have no production to go back to. */ canReopen?: boolean }) {
   const { busy, result, run } = useAction(id);
   const [reopening, setReopening] = useState(false);
   return (
     <div>
       <div className="flex flex-wrap gap-2.5">
-        <button type="button" disabled={balanceDue > 0} aria-disabled={!!busy} onClick={() => run("complete", () => completeOrder(id))} className={primary}>
+        <button type="button" disabled={balanceDue > 0} aria-disabled={!!busy} onClick={() => run("complete", () => completeOrder(id))} className={balanceDue > 0 ? outline : primary}>
           {busy === "complete" ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Check aria-hidden="true" className="size-4" strokeWidth={2.5} />}
           Picked up: complete order
         </button>
-        <button type="button" aria-disabled={!!busy} onClick={() => setReopening(true)} className={outline}>
-          Back to production
-        </button>
+        {canReopen && (
+          <button type="button" aria-disabled={!!busy} onClick={() => setReopening(true)} className={outline}>
+            Back to production
+          </button>
+        )}
       </div>
       <Outcome result={result} />
       <ReasonDialog
@@ -434,7 +462,7 @@ export function CancelOrderButton({ id }: { id: string }) {
       <ReasonDialog
         open={open}
         title="Cancel this order?"
-        body="The customer is told, with your reason. A cancelled order can’t be reopened. If a down payment was made, settle it with the customer."
+        body="The customer is told, with your reason. A cancelled order can’t be reopened. If a down payment was made, settle it with the customer; if nothing was paid on a checked-out order, its items go back to their cart."
         label="Why is it cancelled?"
         placeholder="For example: the customer asked to cancel over chat."
         confirm="Cancel order"

@@ -3,12 +3,12 @@
 -- =============================================================================
 -- For after testing order approval on the live database. It touches only what came from
 -- the test account's own checkouts (shop_orders), and follows each one to:
---   * its counter ticket, and the sale or custom order the counter made from that ticket,
---     with their payments, refunds, and production records;
+--   * its counter ticket, and the order or sale made from it, with their payments, refunds,
+--     and production records;
 --   * the notifications about them, the customer's and the staff's;
 --   * their stock changes, which are undone: the count goes back to what it would have been.
 -- Kept: the account itself, its cart, chats, saved designs, custom requests, and any ticket
--- from before order approval. Uploaded photos can't be deleted with SQL.
+-- from before order approval. Uploaded photos and receipts can't be deleted with SQL.
 --
 -- HOW TO RUN (Supabase SQL editor):
 --   1. Run it as it is. It changes nothing: it stops with a message that starts with
@@ -16,7 +16,8 @@
 --   2. If that looks right, change `false` to `true` on the v_delete line and run it again.
 --      THAT CANNOT BE UNDONE.
 --
--- Needs migration 20261101000000_order_approval.sql.
+-- Needs migration 20261101000000_order_approval.sql; works before and after
+-- 20261102000000_order_deadlines.sql.
 -- =============================================================================
 
 do $$
@@ -62,11 +63,11 @@ begin
   from (
     select variant_id, sum(quantity)::integer as net
     from public.inventory_transactions
-    where reference_id = any (v_tickets || v_sales)
+    where reference_id = any (v_tickets || v_sales || v_customs)
     group by variant_id
   ) m
   where v.id = m.variant_id and m.net <> 0;
-  delete from public.inventory_transactions where reference_id = any (v_tickets || v_sales);
+  delete from public.inventory_transactions where reference_id = any (v_tickets || v_sales || v_customs);
   get diagnostics v_stock = row_count;
 
   delete from public.sales where id = any (v_sales);
@@ -81,7 +82,7 @@ begin
   get diagnostics v_notes = row_count;
 
   v_summary := format(
-    '%s orders, %s tickets, %s counter sales, %s custom orders, %s payments, %s notifications, %s stock history lines (stock put back) from @%s',
+    '%s checkouts, %s tickets, %s counter sales, %s approved orders, %s payments, %s notifications, %s stock history lines (stock put back) from @%s',
     cardinality(v_orders), cardinality(v_tickets), cardinality(v_sales), cardinality(v_customs), cardinality(v_payments), v_notes, v_stock, v_username
   );
   if not v_delete then

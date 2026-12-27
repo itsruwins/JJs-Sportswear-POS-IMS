@@ -197,6 +197,8 @@ export type PaymentDetail = Payment & {
   proofUrl: string | null;
   /** Verified before this one (this one excluded), so the page can show where it lands. */
   paidBefore: number;
+  /** What the customer said they sent, when staff verified another amount. */
+  sentAmount: number | null;
 };
 
 export async function fetchPayment(supabase: SupabaseClient, id: string): Promise<{ payment: PaymentDetail | null; error: string | null }> {
@@ -214,10 +216,12 @@ export async function fetchPayment(supabase: SupabaseClient, id: string): Promis
   type Row = PaymentRow & { order: { id: string; order_number: string; status: OrderStatus; total_price: number | string | null; customer: Person } };
   const r = res.data as unknown as Row;
   const p = toPayment(r);
-  const [{ data: others }, signed, walkIns] = await Promise.all([
+  const [{ data: others }, signed, walkIns, { data: sent }] = await Promise.all([
     supabase.from("payments").select("id, amount, verified_at, created_at").eq("order_id", r.order.id).eq("status", "verified"),
     p.proof_path ? supabase.storage.from("payment-proofs").createSignedUrl(p.proof_path, SIGNED_FOR) : Promise.resolve({ data: null }),
     r.order.customer ? Promise.resolve(new Map<string, Person>()) : walkInNames(supabase, [r.order.id]),
+    // Read apart: it comes with 20261102000000_order_deadlines.sql.
+    supabase.from("payments").select("sent_amount").eq("id", id).maybeSingle<{ sent_amount: number | string | null }>(),
   ]);
   // A verified slip shows the order as it stood then, so a reprint doesn't count later payments.
   type Other = { id: string; amount: number | string; verified_at: string | null; created_at: string };
@@ -239,6 +243,7 @@ export async function fetchPayment(supabase: SupabaseClient, id: string): Promis
       },
       proofUrl: (signed as { data: { signedUrl: string } | null }).data?.signedUrl ?? null,
       paidBefore: Math.round(paidBefore * 100) / 100,
+      sentAmount: sent?.sent_amount == null ? null : Number(sent.sent_amount),
     },
     error: null,
   };

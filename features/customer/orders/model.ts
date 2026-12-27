@@ -4,6 +4,7 @@
 // Safe for client components.
 
 import { SIZE_GROUPS } from "@/features/shared/catalog/sizes";
+import { isLate, type Deadline } from "@/features/shared/orders/model";
 
 export type OrderStatus = "pending" | "accepted" | "in_progress" | "ready" | "completed" | "declined" | "cancelled";
 
@@ -17,6 +18,9 @@ export const STATUS_TEXT: Record<OrderStatus, string> = {
   declined: "Declined",
   cancelled: "Cancelled",
 };
+
+/** The status in words. A checked-out order is approved, not accepted, like everywhere else it's named. */
+export const statusText = (status: OrderStatus, shop = false) => (shop && status === "accepted" ? "Approved" : STATUS_TEXT[status]);
 
 export type Step = "printing" | "cutting" | "sewing" | "inspection" | "packing";
 
@@ -33,6 +37,8 @@ export type MyPayment = {
   id: string;
   payment_type: "down_payment" | "balance";
   amount: number;
+  /** What the customer said they sent, when the shop received another amount. */
+  sentAmount: number | null;
   /** "gcash" only on payments read before providers. */
   method: "cash" | "e_payment" | "gcash";
   /** The e-wallet or bank, for e-payments. */
@@ -65,14 +71,8 @@ export function moneyOf(total: number | null, payments: Pick<MyPayment, "amount"
   const paid = payments.filter((p) => p.status === "verified").reduce((sum, p) => sum + p.amount, 0);
   const waiting = payments.filter((p) => p.status === "submitted").reduce((sum, p) => sum + p.amount, 0);
   const down = downPaymentOf(total);
-  return {
-    total,
-    down,
-    paid,
-    waiting,
-    left: Math.max(0, total - paid - waiting),
-    downLeft: Math.max(0, down - paid - waiting),
-  };
+  const cents = (n: number) => Math.max(0, Math.round(n * 100) / 100);
+  return { total, down, paid, waiting, left: cents(total - paid - waiting), downLeft: cents(down - paid - waiting) };
 }
 
 /** What the customer has to do about money now, if anything (the only yellow in the app). */
@@ -83,9 +83,19 @@ export function payAction(status: OrderStatus, money: Money | null): { kind: "do
   return null;
 }
 
-/** Whether the order can take an e-payment from the customer now (the database's rule). */
-export const canPay = (status: OrderStatus, money: Money | null) =>
-  Boolean(money && money.left > 0 && ["accepted", "in_progress", "ready", "completed"].includes(status));
+/**
+ * Whether the customer can pay online now: only toward the first half (or everything at
+ * once), while there's time. The balance is paid at pickup.
+ */
+export const canPay = (status: OrderStatus, money: Money | null, deadline: Deadline | null, now: number) =>
+  Boolean(money && status === "accepted" && money.downLeft > 0 && !isLate(deadline, now));
+
+/** What can be paid online: the first half (or what's missing from it), or everything left. */
+export function payChoices(m: Money): { label: string; value: number }[] {
+  const some = m.paid + m.waiting > 0;
+  const all = { label: some ? "Everything left" : "Full amount", value: m.left };
+  return m.downLeft > 0 && m.downLeft < m.left ? [{ label: some ? "Rest of the half" : "Half", value: m.downLeft }, all] : [all];
+}
 
 export type Fit = "adult" | "women" | "kids" | "one";
 

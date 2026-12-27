@@ -8,6 +8,7 @@ import type { OrderSummary, OrderView } from "@/features/admin/orders/data";
 import type { ShopOrderSummary } from "@/features/admin/approvals/data";
 import { ShopOrderPill } from "@/features/admin/approvals/components/approval-parts";
 import { piecesOf, totalOf } from "@/features/shared/orders/model";
+import { ticketTime } from "@/features/shared/tickets/model";
 import { buyerName, personName, StatusPill } from "./order-parts";
 
 const day = (iso: string) => new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric" }).format(new Date(`${iso}T00:00:00+08:00`));
@@ -55,10 +56,10 @@ function customRow(o: OrderSummary, from: string): Row {
     href: `/admin/orders/${o.id}${from}`,
     number: o.order_number,
     at: o.created_at,
-    waiting: o.status === "pending",
-    pill: <StatusPill status={o.status} progress={o.stepsDone} />,
+    waiting: o.status === "pending" || o.overdue,
+    pill: <StatusPill status={o.status} progress={o.stepsDone} overdue={o.overdue} shop={o.shop} />,
     buyer: buyerName(o),
-    sub: [o.team_name, o.needed_by && `Needed ${day(o.needed_by)}`].filter(Boolean).join(" · "),
+    sub: [o.deadline && !o.overdue && (o.deadline.paused ? "Receipt to check" : `Pay by ${ticketTime(o.deadline.by)}`), o.team_name, o.needed_by && `Needed ${day(o.needed_by)}`].filter(Boolean).join(" · "),
     items: o.garments,
     pieces: o.pieces,
     total: o.total_price,

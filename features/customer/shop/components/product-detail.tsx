@@ -224,7 +224,7 @@ export function ProductDetail({
           <dt className="text-ink-2">Colors</dt>
           <dd className="text-ink">{p.colors.join(", ")}</dd>
           <dt className="text-ink-2">How to buy</dt>
-          <dd className="text-ink">Add it to your cart, then pay at the shop counter: cash or e-payment</dd>
+          <dd className="text-ink">Check out from your cart. Once the shop approves it, pay online or at the shop</dd>
         </dl>
       </div>
     </div>

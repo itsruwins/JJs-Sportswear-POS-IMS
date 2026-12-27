@@ -71,8 +71,9 @@ export async function GET(request: NextRequest) {
     }
     const t = report.totals;
     // Shares as whole percents, the same rounding as the screen.
-    // Products and cashiers are shelf sales, so their shares are of the shelf total.
-    const share = (part: number) => (t.shelf_revenue > 0 ? Math.round((part / t.shelf_revenue) * 100) : 0);
+    // Cashiers are shelf sales, so their shares are of the shelf total; products also count picked-up orders.
+    const shareOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+    const share = (part: number) => shareOf(part, t.shelf_revenue);
     const p = report.previous;
     const file = (name: string) => `jj-sales-${name}-${period}.csv`;
     if (kind === "sales-summary") {
@@ -105,14 +106,14 @@ export async function GET(request: NextRequest) {
     if (kind === "sales-series") {
       const head = report.bucket === "hour" ? "Hour" : report.bucket === "day" ? "Date" : "Month";
       return csvResponse(file(`by-${report.bucket}`), [
-        [head, "Shelf sales", "Custom orders, less refunds (PHP)", "Total (PHP)"],
+        [head, "Shelf sales", "Orders, less refunds (PHP)", "Total (PHP)"],
         ...report.series.map((s) => [report.bucket === "hour" ? s.label : s.bucket, s.sales, s.orders, s.revenue]),
       ]);
     }
     if (kind === "sales-products") {
       return csvResponse(file("best-products"), [
         ["Rank", "Product", "Pieces", "Total (PHP)", "Share (%)"],
-        ...report.products.map((x, i) => [i + 1, x.name, x.pieces, x.revenue, share(x.revenue)]),
+        ...report.products.map((x, i) => [i + 1, x.name, x.pieces, x.revenue, shareOf(x.revenue, t.items_revenue)]),
       ]);
     }
     if (kind === "sales-variants") {

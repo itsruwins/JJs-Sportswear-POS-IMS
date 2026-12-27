@@ -44,7 +44,7 @@ export function SalesFigures({ kind, shelf, orders }: { kind: SalesKind; shelf: 
       )}
       {orders && orders.refunds > 0 && (
         <p className="-mt-3 mb-5 text-[0.875rem] text-ink-2">
-          <span className="tabular font-semibold text-ink">{formatPeso(orders.refunded)}</span> refunded on custom orders ({count(orders.refunds, "refund")}),
+          <span className="tabular font-semibold text-ink">{formatPeso(orders.refunded)}</span> refunded on orders ({count(orders.refunds, "refund")}),
           taken off the total.
         </p>
       )}
@@ -107,7 +107,7 @@ function dayLabel(key: string, today: string, yesterday: string) {
 }
 
 const EMPTY: Record<SalesKind, { title: string; body: string }> = {
-  all: { title: "No sales in this period", body: "Sales rung up in Point of sale, and payments on custom orders, show up here." },
+  all: { title: "No sales in this period", body: "Sales rung up in Point of sale, and payments on orders, show up here." },
   shelf: { title: "No shelf sales in this period", body: "Sales rung up in Point of sale show up here, each with its receipt." },
   orders: {
     title: "No order payments in this period",

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { deadlineOf, type Deadline, type OrderKind, type ShopOrderLine } from "@/features/shared/orders/model";
 import { moneyOf, type MyPayment, type OrderLine, type OrderStatus, type ReferenceImage, type Step } from "./model";
 
 /** The file to run in Supabase for request fields, images, and editing. */
@@ -30,7 +31,22 @@ export type MyOrderSummary = {
   /** Verified and waiting money, for the "pay now" pill. */
   paid: number;
   waiting: number;
+} & OrderRules;
+
+/** What an order follows since the deadlines update. Before it, or on older orders: a request without a deadline. */
+type OrderRules = {
+  /** Checked out from the cart, not a custom request. */
+  shop: boolean;
+  kind: OrderKind;
+  deadline: Deadline | null;
 };
+type RulesRow = { kind: OrderKind; created_via: string; pay_by: string | null; pay_left: string | null };
+const RULES = "kind, created_via, pay_by, pay_left";
+const rulesOf = (r: RulesRow | null | undefined): OrderRules => ({
+  shop: r?.created_via === "shop",
+  kind: r?.kind ?? "made",
+  deadline: r ? deadlineOf(r) : null,
+});
 
 /** The signed-in customer's orders, newest first (RLS limits the read to their own and their tickets' orders). */
 export async function fetchMyOrders(supabase: SupabaseClient) {
@@ -44,11 +60,23 @@ export async function fetchMyOrders(supabase: SupabaseClient) {
       .not("customer_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(200);
-  let res = await run(true);
+  // Read apart, so the list still loads before the deadlines update runs.
+  const [first, rulesRes] = await Promise.all([
+    run(true),
+    supabase
+      .from("custom_orders")
+      .select(`id, ${RULES}`)
+      .not("customer_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(200)
+      .returns<(RulesRow & { id: string })[]>(),
+  ]);
+  let res = first;
   const migrated = !missingColumn(res.error);
   if (!migrated) res = await run(false);
+  const rules = new Map((rulesRes.data ?? []).map((r) => [r.id, r]));
 
-  type Row = Omit<MyOrderSummary, "garments" | "pieces" | "team_name" | "needed_by" | "total_price"> & {
+  type Row = Omit<MyOrderSummary, keyof OrderRules | "garments" | "pieces" | "team_name" | "needed_by" | "total_price"> & {
     team_name?: string | null;
     needed_by?: string | null;
     total_price: number | string | null;
@@ -68,6 +96,7 @@ export async function fetchMyOrders(supabase: SupabaseClient) {
     pieces: (r.custom_order_items ?? []).reduce((sum, i) => sum + i.quantity, 0),
     paid: (r.payments ?? []).filter((p) => p.status === "verified").reduce((sum, p) => sum + Number(p.amount), 0),
     waiting: (r.payments ?? []).filter((p) => p.status === "submitted").reduce((sum, p) => sum + Number(p.amount), 0),
+    ...rulesOf(rules.get(r.id)),
   }));
   return { orders, error: res.error && !missingColumn(res.error) ? res.error : null, migrated };
 }
@@ -92,11 +121,15 @@ export type MyOrder = {
   completed_at: string | null;
   steps: Partial<Record<Step, string>>;
   photos: { id: string; url: string | null }[];
-  history: { id: string; status: OrderStatus; note: string | null; created_at: string; byCustomer: boolean }[];
+  history: { id: string; status: OrderStatus; note: string | null; created_at: string; byCustomer: boolean; automatic: boolean }[];
   payments: MyPayment[];
   refunded: number;
   design: { id: string; url: string | null; label: string } | null;
-};
+  /** A checked-out order's lines, with the prices from checkout. */
+  priced: ShopOrderLine[];
+  /** A checked-out order's code to show at the counter. */
+  ticketCode: string | null;
+} & OrderRules;
 
 export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promise<{ order: MyOrder | null; error: boolean }> {
   const base = `id, order_number, status, description, notes, total_price, decline_reason, created_at, accepted_at, ready_at, completed_at, customer_id,
@@ -140,7 +173,7 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
     custom_order_items: (OrderLine & { created_at: string })[] | null;
     order_status_history: { id: string; status: OrderStatus; note: string | null; created_at: string; changed_by: string }[] | null;
     payments:
-      | (Omit<MyPayment, "amount" | "last4" | "providerName"> & {
+      | (Omit<MyPayment, "amount" | "sentAmount" | "last4" | "providerName"> & {
           amount: number | string;
           gcash_reference: string | null;
           reference?: string | null;
@@ -152,11 +185,30 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
   const r = res.data as unknown as Row;
 
   // Steps, finished photos, and refunds live in their own tables (production and payment migrations).
-  const [stepsRes, photosRes, refundsRes] = await Promise.all([
+  // The deadline and the rest of the order approval columns are read apart, so the page still
+  // loads before 20261102000000_order_deadlines.sql runs.
+  type Extra = RulesRow & {
+    counter_tickets: { code: string } | { code: string }[] | null;
+    custom_order_items: { garment: string; color: string | null; size: string | null; quantity: number; unit_price: number | string | null; created_at: string }[] | null;
+    order_status_history: { id: string; automatic: boolean }[] | null;
+    payments: { id: string; sent_amount: number | string | null }[] | null;
+  };
+  const [stepsRes, photosRes, refundsRes, { data: extra }] = await Promise.all([
     supabase.from("custom_order_steps").select("step, done_at").eq("order_id", id),
     supabase.from("custom_order_photos").select("id, path, created_at").eq("order_id", id).order("created_at"),
     supabase.from("custom_order_refunds").select("amount").eq("order_id", id),
+    supabase
+      .from("custom_orders")
+      .select(
+        `${RULES}, counter_tickets (code), custom_order_items (garment, color, size, quantity, unit_price, created_at), order_status_history (id, automatic), payments (id, sent_amount)`,
+      )
+      .eq("id", id)
+      .maybeSingle<Extra>(),
   ]);
+  const rules = rulesOf(extra);
+  const ticket = Array.isArray(extra?.counter_tickets) ? extra.counter_tickets[0] : extra?.counter_tickets;
+  const automatic = new Set((extra?.order_status_history ?? []).filter((h) => h.automatic).map((h) => h.id));
+  const sentAmount = new Map((extra?.payments ?? []).map((p) => [p.id, p.sent_amount]));
 
   const paths = r.reference_images ?? [];
   const photoRows = (photosRes.data ?? []) as { id: string; path: string }[];
@@ -200,7 +252,7 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
       steps,
       photos: photoRows.map((p) => ({ id: p.id, url: photoUrl.get(p.path) ?? null })),
       history: (r.order_status_history ?? [])
-        .map((h) => ({ id: h.id, status: h.status, note: h.note, created_at: h.created_at, byCustomer: h.changed_by === r.customer_id }))
+        .map((h) => ({ id: h.id, status: h.status, note: h.note, created_at: h.created_at, byCustomer: h.changed_by === r.customer_id, automatic: automatic.has(h.id) }))
         .sort((a, b) => a.created_at.localeCompare(b.created_at)),
       payments: (r.payments ?? [])
         .map(({ gcash_reference, reference, provider_row, amount, ...p }) => {
@@ -208,6 +260,7 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
           return {
             ...p,
             amount: Number(amount),
+            sentAmount: sentAmount.get(p.id) ? Number(sentAmount.get(p.id)) : null,
             providerName: provider_row?.name ?? (p.method === "gcash" || gcash_reference ? "GCash" : null),
             last4: ref ? ref.slice(-4) : null,
           };
@@ -215,6 +268,13 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
         .sort((a, b) => b.created_at.localeCompare(a.created_at)),
       refunded: ((refundsRes.data ?? []) as { amount: number | string }[]).reduce((sum, f) => sum + Number(f.amount), 0),
       design: r.ai_design ? { id: r.ai_design.id, url: designUrl, label: "Design from the studio" } : null,
+      priced: rules.shop
+        ? [...(extra?.custom_order_items ?? [])]
+            .sort((a, b) => a.created_at.localeCompare(b.created_at))
+            .map((i) => ({ name: i.garment, size: i.size, color: i.color, price: Number(i.unit_price ?? 0), quantity: i.quantity }))
+        : [],
+      ticketCode: ticket?.code ?? null,
+      ...rules,
     },
     error: false,
   };

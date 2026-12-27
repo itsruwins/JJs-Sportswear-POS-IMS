@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { formatPeso } from "@/features/shared/catalog/catalog";
-import { FlipText } from "@/features/shared/ui/flip-text";
 import { downPaymentOf, ticketState, ticketTime, type TicketState } from "@/features/shared/tickets/model";
 import { pageShell } from "@/features/customer/shell/components/page-parts";
 import { SectionTitle, ShopDetails } from "@/features/customer/cart/components/cart-parts";
 import { piecesLabel } from "@/features/customer/cart/model";
 import type { Ticket, TicketLine, TicketOrder, TicketReceipt } from "@/features/customer/tickets/data";
+import { TicketBoard } from "./ticket-board";
 import { TicketActions, TicketPill } from "./ticket-parts";
 import { TeamDetailsForm } from "./ticket-team";
 import { DesignRuns, TicketOrderMoney, TicketOrderSection } from "./ticket-order";
@@ -177,37 +177,19 @@ export function TicketView({
       <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-14">
         <div className="flex min-w-0 flex-col gap-12">
           {/* The ticket: the one piece of board on the page */}
-          <section aria-label="Ticket code" className="board rounded-[1.75rem] p-5 text-board-ink sm:p-7">
-            <div className={`flex flex-col gap-6 ${live && qr ? "sm:flex-row sm:items-center sm:justify-between" : ""}`}>
-              <div className="min-w-0">
-                <p className="voice-kicker text-[0.6875rem] text-board-ink-2">{live ? "Show this at the counter" : "Ticket"}</p>
-                <div className={`mt-3 ${live ? "" : "opacity-55"}`}>
-                  <FlipText text={t.code} label={`Ticket code ${t.code.split("").join(" ")}`} className="text-[clamp(2.5rem,11vw,4rem)]" />
-                </div>
-                <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[0.9375rem]">
-                  <dt className="text-board-ink-2">{live ? (t.approved ? "Pay by" : "Good until") : state === "expired" ? "Ran out" : "Made"}</dt>
-                  <dd className="tabular">{ticketTime(live || state === "expired" ? t.expiresAt : t.createdAt)}</dd>
-                  <dt className="text-board-ink-2">Holds</dt>
-                  <dd className="tabular">{piecesLabel(t.pieces)}</dd>
-                  {ordered && (
-                    <>
-                      <dt className="text-board-ink-2">Order</dt>
-                      <dd className="tabular">{ordered.number}</dd>
-                    </>
-                  )}
-                </dl>
-              </div>
-              {live && qr && (
-                <figure className="flex shrink-0 flex-col items-center gap-2 self-center">
-                  <div className="rounded-2xl bg-card p-3.5 shadow-[0_1px_2px_oklch(0_0_0/0.2)]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={qr} alt={`QR code for ticket ${t.code}`} width={152} height={152} className="block size-[9.5rem] [image-rendering:pixelated]" />
-                  </div>
-                  <figcaption className="text-[0.8125rem] text-board-ink-2">Staff scan this</figcaption>
-                </figure>
-              )}
-            </div>
-          </section>
+          <TicketBoard
+            code={t.code}
+            qr={qr}
+            live={live}
+            facts={[
+              {
+                term: live ? (t.approved ? "Pay by" : "Good until") : state === "expired" ? "Ran out" : "Made",
+                value: ticketTime(live || state === "expired" ? t.expiresAt : t.createdAt),
+              },
+              { term: "Holds", value: piecesLabel(t.pieces) },
+              ...(ordered ? [{ term: "Order", value: ordered.number }] : []),
+            ]}
+          />
 
           {paid ? (
             <section aria-labelledby="ticket-receipt-title">

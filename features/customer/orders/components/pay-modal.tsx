@@ -7,7 +7,7 @@ import { Check, Copy, ImagePlus, LoaderCircle, X } from "lucide-react";
 import { prepareForUpload } from "@/features/shared/photos/prepare-upload";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { cleanReference, digitsOnly, formatReference, referenceFits, referenceLength, type PaymentProvider } from "@/features/shared/payments/model";
-import type { Money } from "@/features/customer/orders/model";
+import { payChoices, type Money } from "@/features/customer/orders/model";
 import { createClient } from "@/lib/supabase/client";
 import { submitPayment } from "@/features/customer/orders/actions";
 import { SHOP } from "@/lib/shop";
@@ -15,13 +15,9 @@ import { SHOP } from "@/lib/shop";
 const label = "text-[0.9375rem] font-semibold text-ink";
 const errorText = "mt-2 text-[0.875rem] font-semibold text-ink";
 
-/** Pesos with thousands grouped, as the chips and button show them ("4,875"). */
-const groupAmount = (n: number) => n.toLocaleString("en-PH", { maximumFractionDigits: 2 });
-
 /**
  * Pay online, in a modal (bottom sheet on phones): which e-wallet or bank (the ones the shop
- * takes online), the shop's account there, how much (chips for the rest of the down payment or
- * the whole balance), the reference in that provider's form, and a screenshot of the receipt.
+ * takes online), the shop's account and QR code there, half or the full amount, the reference in that provider's form, and a screenshot of the receipt.
  * The draft stays while the modal is closed, and it can't close mid-upload or mid-send.
  */
 export function PayModal({
@@ -31,7 +27,7 @@ export function PayModal({
   money,
   providers,
   trigger,
-  tone = "board",
+  timed,
 }: {
   orderId: string;
   orderNumber: string;
@@ -40,13 +36,14 @@ export function PayModal({
   /** The providers the shop takes online, in the shop's order. */
   providers: PaymentProvider[];
   trigger: string;
-  tone?: "board" | "outline";
+  /** The order has a time to pay, which waits while a receipt is being checked. */
+  timed: boolean;
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const ids = { title: useId(), amount: useId(), ref: useId(), proof: useId() };
-  const suggested = money.downLeft > 0 ? money.downLeft : money.left;
-  const [amount, setAmount] = useState(groupAmount(suggested));
+  const choices = payChoices(money);
+  const [picked, setPicked] = useState(0);
   const [code, setCode] = useState(providers[0]?.code ?? "");
   const [reference, setReference] = useState("");
   const [proof, setProof] = useState<{ path: string; url: string } | null>(null);
@@ -57,7 +54,7 @@ export function PayModal({
   const [copied, setCopied] = useState(false);
   const busy = uploading || sending;
 
-  const value = Number(amount.replace(/[^\d.]/g, "")) || 0;
+  const value = (choices[picked] ?? choices[0]).value;
   const fields = useRef<Partial<Record<"amount" | "reference" | "proof", HTMLElement | null>>>({});
   /** After a failed send, take the customer to the first field with a problem (the sheet may have scrolled past it). */
   const focusFirst = (found: Partial<Record<string, string | undefined>>) => {
@@ -81,7 +78,7 @@ export function PayModal({
       setSent(null);
       setReference("");
       setProof(null);
-      setAmount(groupAmount(suggested));
+      setPicked(0);
     }
     dialog.current?.showModal();
   };
@@ -108,8 +105,6 @@ export function PayModal({
 
   const send = async () => {
     const found: typeof errors = {};
-    if (value <= 0) found.amount = "Enter how much you sent.";
-    else if (value > money.left) found.amount = `That’s more than the ${formatPeso(money.left)} still to pay.`;
     if (!provider) found.form = "Online payment isn’t available for this order right now. Pay at the counter.";
     else if (!referenceFits(provider, reference))
       found.reference = length ? `Enter the ${length}-digit reference number from your ${provider.name} receipt.` : `Enter the reference number from your ${provider.name} receipt.`;
@@ -141,23 +136,12 @@ export function PayModal({
     }
   };
 
-  const chips = [
-    money.downLeft > 0 && money.downLeft < money.left
-      ? { label: money.paid + money.waiting > 0 ? "Rest of the down payment" : "Down payment", value: money.downLeft }
-      : null,
-    { label: money.paid + money.waiting > 0 ? "Everything still due" : "Full amount", value: money.left },
-  ].filter((c): c is { label: string; value: number } => Boolean(c));
-
   return (
     <>
       <button
         type="button"
         onClick={open}
-        className={
-          tone === "board"
-            ? "press inline-flex h-12 items-center justify-center rounded-full bg-action px-6 text-[0.9375rem] font-semibold text-action-ink hover:bg-action-deep"
-            : "press inline-flex h-11 items-center justify-center rounded-full px-5 text-[0.9375rem] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--ink)] hover:bg-ground-2"
-        }
+        className="press inline-flex h-12 shrink-0 items-center justify-center rounded-full bg-action px-6 text-[0.9375rem] font-semibold text-action-ink hover:bg-action-deep"
       >
         {trigger}
       </button>
@@ -187,7 +171,7 @@ export function PayModal({
             <div className="mt-5">
               <p className="text-[1rem] leading-relaxed text-ink">
                 The shop will check your <span className="tabular font-semibold">{formatPeso(sent)}</span> {provider?.name ?? ""} payment against its
-                account and mark it verified. You’ll see it on this order.
+                account. {timed && "Your time to pay is paused until then. "}You’ll get a notification with the answer.
               </p>
               <button
                 type="button"
@@ -224,15 +208,21 @@ export function PayModal({
                 </div>
               )}
               {provider && (
-                <div className="mt-4 flex items-center gap-4 rounded-2xl bg-ground-2 p-4 shadow-[inset_0_0_0_1px_var(--line)]">
+                <div className="mt-4 flex flex-col items-center gap-4 rounded-2xl bg-ground-2 p-4 text-center shadow-[inset_0_0_0_1px_var(--line)] sm:flex-row sm:text-left">
                   {provider.qrUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={provider.qrUrl} alt={`The shop’s ${provider.name} QR code`} className="size-24 shrink-0 rounded-xl bg-white object-contain p-1" />
+                    <a href={provider.qrUrl} target="_blank" rel="noreferrer" className="press flex shrink-0 flex-col items-center gap-1.5 rounded-xl">
+                      {/* Big enough to scan from another screen; opens full size to save on a phone. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={provider.qrUrl} alt={`The shop’s ${provider.name} QR code`} className="size-44 rounded-xl bg-white object-contain p-1.5" />
+                      <span className="text-[0.8125rem] font-semibold text-ink underline underline-offset-4">
+                        Open to save<span className="sr-only"> the QR code</span>
+                      </span>
+                    </a>
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="text-[0.8125rem] text-ink-2">Send to {SHOP.name}’s {provider.name}</p>
                     <p className={`mt-0.5 text-[1rem] font-semibold ${provider.accountName ? "text-ink" : "text-ink-2"}`}>{provider.accountName ?? "Account name to follow"}</p>
-                    <div className="mt-0.5 flex items-center gap-2">
+                    <div className="mt-0.5 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                       <p className={`tabular text-[1.125rem] font-semibold ${provider.accountNumber ? "text-ink" : "text-ink-2"}`}>
                         {provider.accountNumber ?? "Number to follow"}
                       </p>
@@ -250,55 +240,39 @@ export function PayModal({
                 <p className="mt-2 text-[0.8125rem] text-ink-2">The shop’s {provider.name} details go here once they’re confirmed.</p>
               )}
 
-              {/* 2. How much */}
-              <div className="mt-6">
-                <label htmlFor={ids.amount} className={label}>
-                  Amount you sent
-                </label>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {chips.map((c) => (
-                    <button
+              {/* 2. Half or everything */}
+              <fieldset className="mt-6">
+                <legend className={label}>How much</legend>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {choices.map((c, i) => (
+                    <label
                       key={c.label}
-                      type="button"
-                      aria-pressed={value === c.value}
-                      onClick={() => {
-                        setAmount(groupAmount(c.value));
-                        setErrors((e) => ({ ...e, amount: undefined }));
-                      }}
-                      className="shop-chip press tabular h-9 text-[0.875rem]"
+                      className="press flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-xl px-4 py-2.5 shadow-[inset_0_0_0_1px_var(--line)] has-checked:shadow-[inset_0_0_0_2px_var(--ink)] has-focus-visible:shadow-[0_0_0_2px_var(--focus)]"
                     >
-                      {c.label} · {formatPeso(c.value)}
-                    </button>
+                      <span className="flex items-center gap-2.5 text-[0.9375rem] text-ink">
+                        <input
+                          ref={(el) => {
+                            if (i === 0) fields.current.amount = el;
+                          }}
+                          type="radio"
+                          name={ids.amount}
+                          checked={value === c.value}
+                          onChange={() => {
+                            setPicked(i);
+                            setErrors((e) => ({ ...e, amount: undefined }));
+                          }}
+                          className="size-4 accent-[var(--ink)]"
+                        />
+                        {c.label}
+                      </span>
+                      <span className="tabular text-[1rem] font-semibold text-ink">{formatPeso(c.value)}</span>
+                    </label>
                   ))}
                 </div>
-                <div className={`auth-input mt-2.5 flex items-center gap-2 px-4 ${errors.amount ? "is-error" : ""}`}>
-                  <span aria-hidden="true" className="text-ink-2">
-                    ₱
-                  </span>
-                  <input
-                    id={ids.amount}
-                    ref={(el) => {
-                      fields.current.amount = el;
-                    }}
-                    inputMode="decimal"
-                    value={amount}
-                    onChange={(e) => {
-                      setAmount(e.target.value.replace(/[^\d.,]/g, ""));
-                      setErrors((x) => ({ ...x, amount: undefined }));
-                    }}
-                    onBlur={() => value > 0 && setAmount(groupAmount(value))}
-                    aria-invalid={Boolean(errors.amount)}
-                    aria-describedby={`${ids.amount}-hint`}
-                    className="tabular h-full min-w-0 flex-1 bg-transparent text-[1.0625rem] font-semibold outline-none"
-                  />
-                </div>
-                <p id={`${ids.amount}-hint`} className={errors.amount ? errorText : "mt-1.5 text-[0.8125rem] text-ink-2"}>
-                  {errors.amount ??
-                    (money.downLeft > 0
-                      ? `At least ${formatPeso(money.downLeft)} completes the down payment; ${formatPeso(money.left)} pays it all.`
-                      : `${formatPeso(money.left)} is still to pay.`)}
+                <p className={errors.amount ? errorText : "mt-2 text-[0.8125rem] leading-relaxed text-ink-2"}>
+                  {errors.amount ?? `Send exactly this amount, then add the receipt below.${choices.length > 1 ? " If you pay half, the rest is paid at pickup." : ""}`}
                 </p>
-              </div>
+              </fieldset>
 
               {/* 3. Proof */}
               <div className="mt-6">
@@ -401,9 +375,9 @@ export function PayModal({
                 className="press mt-7 inline-flex h-14 w-full items-center justify-center gap-2 rounded-full bg-action px-6 text-[1rem] font-semibold text-action-ink hover:bg-action-deep disabled:opacity-70"
               >
                 {sending && <LoaderCircle aria-hidden="true" className="size-[1.125rem] animate-spin" />}
-                {sending ? "Sending…" : value > 0 ? `Send payment · ${formatPeso(value)}` : "Send payment"}
+                {sending ? "Sending…" : `Send receipt for ${formatPeso(value)}`}
               </button>
-              <p className="mt-3 text-center text-[0.8125rem] text-ink-2">Paying cash instead? Pay at the counter; staff record it there.</p>
+              <p className="mt-3 text-center text-[0.8125rem] text-ink-2">Paying cash instead? Pay at the shop; staff record it there.</p>
             </>
           )}
         </div>

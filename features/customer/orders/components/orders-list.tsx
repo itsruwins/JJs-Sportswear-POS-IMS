@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { ChevronRight, Plus } from "lucide-react";
 import { formatPeso } from "@/features/shared/catalog/catalog";
+import { isLate } from "@/features/shared/orders/model";
 import { REQUESTS_MIGRATION, type MyOrderSummary } from "@/features/customer/orders/data";
 import { downPaymentOf, payAction } from "@/features/customer/orders/model";
 import { pageShell } from "@/features/customer/shell/components/page-parts";
-import { ticketState } from "@/features/shared/tickets/model";
+import { ticketState, ticketTime } from "@/features/shared/tickets/model";
 import type { TicketSummary } from "@/features/customer/tickets/data";
 import { TicketRow } from "@/features/customer/tickets/components/ticket-parts";
 import type { MyShopOrder } from "@/features/customer/checkout/data";
@@ -16,7 +17,7 @@ const newRequestButton =
 
 /**
  * The Orders tab: a counter ticket waiting to be shown leads, then orders the shop hasn't
- * answered, then custom orders in progress, then everything closed (orders and tickets together), newest first.
+ * answered, then orders in progress, then everything closed (orders and tickets together), newest first.
  */
 export function OrdersListView({
   orders,
@@ -39,13 +40,14 @@ export function OrdersListView({
   const waiting = shopOrders.filter((o) => o.status === "pending");
   // A design ticket taken at the counter is followed through its order: in progress until it's picked up or stopped.
   const ordering = (t: TicketSummary) => ticketState(t, now) === "ordered" && !!t.order && !CLOSED.has(t.order.status);
+  const requests = orders.filter((o) => !o.shop).length;
   const newestFirst = (a: { at: string }, b: { at: string }) => new Date(b.at).getTime() - new Date(a.at).getTime();
   const inProgress = [
-    ...orders.filter((o) => !CLOSED.has(o.status)).map((o) => ({ at: o.created_at, row: <OrderRow key={o.id} order={o} /> })),
+    ...orders.filter((o) => !CLOSED.has(o.status)).map((o) => ({ at: o.created_at, row: <OrderRow key={o.id} order={o} now={now} /> })),
     ...tickets.filter(ordering).map((t) => ({ at: t.closedAt ?? t.createdAt, row: <TicketRow key={t.id} ticket={t} now={now} /> })),
   ].sort(newestFirst);
   const past = [
-    ...orders.filter((o) => CLOSED.has(o.status)).map((o) => ({ at: o.created_at, key: o.id, row: <OrderRow key={o.id} order={o} /> })),
+    ...orders.filter((o) => CLOSED.has(o.status)).map((o) => ({ at: o.created_at, key: o.id, row: <OrderRow key={o.id} order={o} now={now} /> })),
     ...tickets
       .filter((t) => ticketState(t, now) !== "ready" && !ordering(t))
       .map((t) => ({ at: t.createdAt, key: t.id, row: <TicketRow key={t.id} ticket={t} now={now} /> })),
@@ -58,10 +60,10 @@ export function OrdersListView({
         <div>
           <h1 className="voice-display text-[clamp(2.25rem,5vw,3.5rem)]">Orders</h1>
           <p className="mt-3 max-w-[48ch] text-[1.0625rem] leading-relaxed text-ink-2">
-            What you’ve ordered, your tickets for the counter, and where each one is.
+            What you’ve ordered, what’s left to pay, and where each one is.
           </p>
         </div>
-        {orders.length > 0 && (
+        {requests > 0 && (
           <Link href="/orders/new" className={newRequestButton}>
             <Plus aria-hidden="true" className="size-[1.125rem]" />
             Request a custom order
@@ -110,7 +112,7 @@ export function OrdersListView({
             </section>
           )}
 
-          {orders.length === 0 && (
+          {requests === 0 && (
             <div className="max-w-[46rem]">
               {/* With something in progress above, the idle board would only repeat it; this is the invitation to ask for more. */}
               {inProgress.length === 0 && <StageStrip status={null} />}
@@ -160,18 +162,19 @@ function listAction(o: MyOrderSummary) {
   });
 }
 
-function OrderRow({ order: o }: { order: MyOrderSummary }) {
+function OrderRow({ order: o, now }: { order: MyOrderSummary; now: number }) {
   const action = listAction(o);
+  const late = isLate(o.deadline, now);
   return (
     <li>
       <Link href={`/orders/${o.id}`} className="group flex items-center gap-4 py-4 hover:bg-ground-2/60 sm:px-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="tabular text-[0.875rem] font-semibold text-ink-2">{o.order_number}</span>
-            <StatusPill status={o.status} />
+            <StatusPill status={o.status} shop={o.shop} />
             {action && (
               <span className="tabular inline-flex h-7 items-center rounded-full bg-signal px-3 text-[0.8125rem] font-semibold text-signal-ink">
-                {action.kind === "down" ? `Pay ${formatPeso(action.amount)} down payment` : `${formatPeso(action.amount)} balance due`}
+                {action.kind === "balance" ? `${formatPeso(action.amount)} balance due` : late ? "Time to pay is up" : o.deadline ? `Pay ${formatPeso(action.amount)} by ${ticketTime(o.deadline.by)}` : `Pay ${formatPeso(action.amount)} down payment`}
               </span>
             )}
           </div>
@@ -181,7 +184,8 @@ function OrderRow({ order: o }: { order: MyOrderSummary }) {
             {o.garments.length > 0 && ` · ${o.garments.slice(0, 3).join(", ")}${o.garments.length > 3 ? ` +${o.garments.length - 3}` : ""}`}
           </p>
           <p className="tabular mt-0.5 text-[0.8125rem] text-ink-2">
-            Sent {shortDate(o.created_at)}
+            {o.shop ? "Checked out" : "Sent"} {shortDate(o.created_at)}
+            {o.waiting > 0 && " · Payment being checked"}
             {o.needed_by && ` · Needed by ${dayDate(o.needed_by)}`}
             {o.total_price !== null && ` · ${formatPeso(o.total_price)}`}
           </p>

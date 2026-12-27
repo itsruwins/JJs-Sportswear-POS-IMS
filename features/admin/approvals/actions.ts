@@ -2,7 +2,7 @@
 
 import { ownerSession } from "@/features/admin/shell/session";
 import type { OrderResult } from "@/features/admin/orders/actions";
-import { SHOP_ORDERS_MIGRATION, SHOP_ORDER_TEXT, type ShopOrderStatus } from "@/features/shared/orders/model";
+import { PAY_DAYS, SHOP_ORDERS_MIGRATION, SHOP_ORDER_TEXT, type ShopOrderStatus } from "@/features/shared/orders/model";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -24,14 +24,14 @@ function explain(error: { code?: string; message?: string; details?: string | nu
   return { ok: false, message: fallback };
 }
 
-/** Approves a waiting order: makes its ticket, sets ready-made stock aside, and tells the customer. */
+/** Approves a waiting order: makes its order and ticket, sets ready-made stock aside, and tells the customer. */
 export async function approveOrder(id: string): Promise<OrderResult> {
   const session = await ownerSession();
   if (!session) return OWNER_ONLY;
   if (!validId(id)) return GONE;
   const { data, error } = await session.supabase.rpc("approve_shop_order", { p_order_id: id });
   if (error) return explain(error, "We couldn’t approve the order. Try again.");
-  return { ok: true, message: `Order approved. The customer has been sent ticket ${data}.` };
+  return { ok: true, message: `Order approved. The customer has ticket ${data} and ${PAY_DAYS} days to pay at least half.` };
 }
 
 /** Rejects a waiting order with a reason the customer sees; its items go back to their cart. */

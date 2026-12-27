@@ -3,13 +3,16 @@ import { ArrowLeft, Mail, MessageCircle, Phone } from "lucide-react";
 import { clock, dayLabel, firstNameOf } from "@/features/shared/chat/format";
 import { unreadFor, type ChatMessage } from "@/features/admin/chat/data";
 import { formatPeso } from "@/features/shared/catalog/catalog";
-import { downPayment, PRODUCTION_MIGRATION, STATUS_LABEL, STEPS, VIEWS, type OrderDetail, type OrderStatus, type OrderView } from "@/features/admin/orders/data";
-import { CancelOrderButton, HandoverPanel, OrderFlash, PhotoManager, ProductionChecklist, ReviewPanel } from "./order-actions";
+import { downPayment, PRODUCTION_MIGRATION, STEPS, VIEWS, type OrderDetail, type OrderStatus, type OrderView } from "@/features/admin/orders/data";
+import { CancelOrderButton, ExtendPayment, HandoverPanel, OrderFlash, PhotoManager, ProductionChecklist, ReviewPanel } from "./order-actions";
+import { ChangeItems } from "./order-items";
+import { isLate, timeLeft } from "@/features/shared/orders/model";
+import { ticketTime } from "@/features/shared/tickets/model";
 import { PaymentException, RecordPayment, RecordRefund } from "@/features/admin/payments/components/payment-actions";
 import { PayPill } from "@/features/admin/payments/components/payment-parts";
 import type { PaymentProvider } from "@/features/shared/payments/model";
 import { methodLine, PAY_TYPE_LABEL, PAYMENTS_MIGRATION, WALK_IN_FOLDER, type OrderMoney } from "@/features/admin/payments/data";
-import { ago, buyerName, personName, StatusPill, when } from "./order-parts";
+import { ago, buyerName, personName, StatusPill, statusLabel, when } from "./order-parts";
 
 const TRACK: { status: OrderStatus; label: string }[] = [
   { status: "pending", label: "Placed" },
@@ -18,7 +21,6 @@ const TRACK: { status: OrderStatus; label: string }[] = [
   { status: "ready", label: "Ready" },
   { status: "completed", label: "Picked up" },
 ];
-const RANK: Record<OrderStatus, number> = { pending: 0, accepted: 1, in_progress: 2, ready: 3, completed: 4, declined: 0, cancelled: -1 };
 
 function Section({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
@@ -32,13 +34,74 @@ function Section({ title, children, aside }: { title: string; children: React.Re
   );
 }
 
-/** One custom order: where it stands, what to do next, what was ordered, and everything that happened. */
+/** History notes that say what happened by themselves: the status didn't change. */
+const PLAIN_NOTE = /^(Gave .+ to pay$|Items changed at the counter)/;
+
+/**
+ * An accepted order waiting for its first half: how long the customer has, what came in, and
+ * the counter's way to take the money. The owner can give more time.
+ */
+function DownPayment({ o, money, isOwner, now, pay }: { o: OrderDetail; money: OrderMoney; isOwner: boolean; now: Date; pay: React.ReactNode }) {
+  const d = o.deadline;
+  const late = isLate(d, now.getTime());
+  const left = Math.max(0, Math.round((money.downDue - money.paid) * 100) / 100);
+  const next = o.kind === "ready" ? "the items are ready for pickup" : "production starts";
+  return (
+    <Section title={d ? "Waiting for payment" : "Down payment"}>
+      <div className={`rounded-xl px-4 py-3 text-[0.9375rem] leading-relaxed text-ink ${o.overdue ? "auth-alert" : "bg-ground-2 shadow-[inset_0_0_0_1px_var(--line)]"}`}>
+        <p className="tabular font-semibold">
+          {!d
+            ? `${formatPeso(left)} needed`
+            : d.paused
+              ? "Time to pay is paused while the receipt is checked"
+              : late
+                ? money.paid > 0
+                  ? "Time to pay is up, and it’s only partly paid"
+                  : "Time to pay is up"
+                : `Pay by ${ticketTime(d.by)} (${timeLeft(d.by, now.getTime()).toLowerCase()})`}
+        </p>
+        <p className="tabular mt-1 text-ink-2">
+          {money.paid > 0 ? `${formatPeso(money.paid)} of the ${formatPeso(money.downDue)} down payment is in. ` : ""}
+          {late
+            ? money.paid > 0
+              ? isOwner
+                ? "Give more time below, take the rest now, or cancel the order."
+                : "The owner decides: more time, or cancel it. You can still take the rest now."
+              : "It’s cancelled by itself within a few minutes unless it’s paid or gets more time."
+            : `Once ${money.paid > 0 ? `the other ${formatPeso(left)}` : `at least ${formatPeso(left)}`} is paid, ${next}.`}
+        </p>
+      </div>
+      <div className="mt-4 flex flex-wrap items-start gap-2.5">
+        {/* A receipt already sent comes first; recording more money steps back. */}
+        {money.waiting > 0 && money.waitingId && (
+          <Link href={`/admin/payments/${money.waitingId}`} className="press tabular inline-flex h-11 items-center rounded-xl bg-action px-5 text-[0.9375rem] font-semibold text-action-ink hover:bg-action-deep">
+            Check the {formatPeso(money.waiting)} receipt
+          </Link>
+        )}
+        {pay}
+      </div>
+      {isOwner && d && (
+        <div className="mt-5">
+          <ExtendPayment id={o.id} />
+        </div>
+      )}
+      {isOwner && o.kind === "made" && (
+        <div className="mt-3">
+          <PaymentException orderId={o.id} kind="production" />
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** One order: where it stands, what to do next, what was ordered, and everything that happened. */
 export function OrderView({
   order: o,
   money,
   isOwner = false,
   now = new Date(),
   backView = "open",
+  fromCounter = false,
   chat,
   providers = [],
 }: {
@@ -48,6 +111,8 @@ export function OrderView({
   isOwner?: boolean;
   now?: Date;
   backView?: OrderView;
+  /** Opened by scanning its ticket at the point of sale. */
+  fromCounter?: boolean;
   /** The owner's view: the latest messages about this order. */
   chat?: { messages: ChatMessage[]; total: number; error?: boolean; ownerId: string };
   /** Active providers, for recording e-payments. */
@@ -61,30 +126,56 @@ export function OrderView({
     Object.entries(o.steps).map(([k, v]) => [k, { ...v!, when: when(v!.done_at) }]),
   ) as Parameters<typeof ProductionChecklist>[0]["steps"];
   const stepsDone = STEPS.filter((s) => o.steps[s.id]).length;
-  const showProduction = o.migrated && ["accepted", "in_progress", "ready", "completed"].includes(o.status);
-  const showPhotos = o.migrated && ["in_progress", "ready", "completed"].includes(o.status);
+  const showProduction = o.migrated && o.kind === "made" && ["accepted", "in_progress", "ready", "completed"].includes(o.status);
+  const showPhotos = o.migrated && o.kind === "made" && ["in_progress", "ready", "completed"].includes(o.status);
   // The payment rules: production waits for the down payment, pickup for the full amount (unless the owner made an exception).
   const waitingDown = !!money && o.status === "accepted" && !money.downMet && !money.overrides.production;
   const balanceDue = money && !money.overrides.pickup ? money.due : 0;
+  // Ready-made items skip production.
+  const track = TRACK.filter((t) => o.kind === "made" || t.status !== "in_progress").map((t) => (o.shop && t.status === "accepted" ? { ...t, label: "Approved" } : t));
+  const rank = Math.max(0, track.findIndex((t) => t.status === o.status));
+  const phone = o.contact_phone ?? o.customer?.phone ?? null;
+  const pay =
+    money?.migrated && ["accepted", "in_progress", "ready", "completed"].includes(o.status) && money.due > 0 && (o.customer || o.walk_in) ? (
+      <RecordPayment
+        orderId={o.id}
+        customerId={o.customer?.id ?? WALK_IN_FOLDER}
+        providers={providers}
+        due={money.due}
+        downLeft={Math.max(0, Math.round((money.downDue - money.paid) * 100) / 100)}
+        waiting={money.waiting}
+        waitingId={money.waitingId}
+      />
+    ) : null;
+  // The button sits with what the counter does next; it isn't repeated under Price and payments.
+  const payUpTop = waitingDown || (o.status === "ready" && balanceDue > 0);
+  // The database's rule: checked-out orders, before production, with no receipt waiting.
+  const canChange = isOwner && o.shop && (o.status === "accepted" || (o.kind === "ready" && o.status === "ready"));
 
   return (
     <div className="mx-auto max-w-[80rem] px-4 pt-8 sm:px-6 sm:pt-10 lg:px-10">
-      <Link href={backView === "open" ? "/admin/orders" : `/admin/orders?view=${backView}`} className="press inline-flex items-center gap-1.5 py-1 text-[0.9375rem] font-semibold text-ink hover:underline">
+      <Link href={fromCounter ? "/admin/pos" : backView === "open" ? "/admin/orders" : `/admin/orders?view=${backView}`} className="press inline-flex items-center gap-1.5 py-1 text-[0.9375rem] font-semibold text-ink hover:underline">
         <ArrowLeft aria-hidden="true" className="size-4" />
-        Orders
-        {backView !== "open" && <span className="font-normal text-ink-2">· {VIEWS.find((v) => v.id === backView)?.label}</span>}
+        {fromCounter ? "Point of sale" : "Orders"}
+        {!fromCounter && backView !== "open" && <span className="font-normal text-ink-2">· {VIEWS.find((v) => v.id === backView)?.label}</span>}
       </Link>
 
       <header className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <h1 className="voice-display tabular text-[clamp(2rem,4.5vw,3rem)]">{o.order_number}</h1>
           <p className="mt-1.5 text-[0.9375rem] text-ink-2">
-            {buyerName(o)} · placed {when(o.created_at)}
+            {buyerName(o)}
+            {o.ticketCode && (
+              <>
+                {" "}· ticket <span className="tabular font-semibold text-ink">{o.ticketCode}</span>
+              </>
+            )}{" "}
+            · {o.shop ? "checked out" : "placed"} {when(o.created_at)}
             {/* The relative time only when it says more than the date (within the week). */}
             {now.getTime() - new Date(o.created_at).getTime() < 7 * 86_400_000 && ` (${ago(o.created_at, now).toLowerCase()})`}
           </p>
         </div>
-        <StatusPill status={o.status} progress={stepsDone} />
+        <StatusPill status={o.status} progress={stepsDone} overdue={o.overdue} shop={o.shop} />
       </header>
 
       {/* Outcomes of status moves land here: the panel that started them is often gone after. */}
@@ -102,9 +193,8 @@ export function OrderView({
         // The order's game clock: a small board with a lamp per stage, the way the landing page's
         // scoreboard keeps periods. Passed stages are lit, the current one is live (yellow).
         <div className="board mt-6 rounded-[1.25rem] px-4 py-3.5 text-board-ink sm:px-5">
-          <ol aria-label="Order progress" className="grid grid-cols-5 gap-2">
-            {TRACK.map((t, i) => {
-              const rank = RANK[o.status];
+          <ol aria-label="Order progress" className={`grid gap-2 ${track.length === 4 ? "grid-cols-4" : "grid-cols-5"}`}>
+            {track.map((t, i) => {
               const done = rank > i || o.status === "completed";
               const live = rank === i && o.status !== "completed";
               return (
@@ -123,8 +213,8 @@ export function OrderView({
             })}
           </ol>
           <p aria-hidden="true" className="mt-2.5 flex items-baseline justify-between gap-3 text-[0.875rem] sm:hidden">
-            <span className="font-semibold">{TRACK[Math.max(0, RANK[o.status])].label}</span>
-            <span className="voice-board tabular text-[1.125rem] leading-none">{Math.max(0, RANK[o.status]) + 1}/5</span>
+            <span className="font-semibold">{track[rank].label}</span>
+            <span className="voice-board tabular text-[1.125rem] leading-none">{rank + 1}/{track.length}</span>
           </p>
         </div>
       )}
@@ -152,6 +242,8 @@ export function OrderView({
             </Section>
           )}
 
+          {waitingDown && money && <DownPayment o={o} money={money} isOwner={isOwner} now={now} pay={pay} />}
+
           {o.status === "ready" && (
             <Section title="Hand over">
               <p className="mb-4 text-[0.9375rem] text-ink-2">Ready since {o.ready_at ? when(o.ready_at) : "today"}.{" "}
@@ -164,11 +256,11 @@ export function OrderView({
                       <span className="font-semibold">Balance due: </span>
                       <span className="tabular font-semibold">{formatPeso(balanceDue)}</span>.{" "}
                       <Link href={`/admin/payments/${money.waitingId}`} className="font-semibold underline underline-offset-2">
-                        <span className="tabular">{formatPeso(money.waiting)}</span> sent by GCash is waiting for review
+                        <span className="tabular">{formatPeso(money.waiting)}</span> sent online is waiting for review
                       </Link>
                       {balanceDue > money.waiting ? (
                         <>
-                          ; record the other <span className="tabular font-semibold">{formatPeso(Math.round((balanceDue - money.waiting) * 100) / 100)}</span> under Price and payments.
+                          ; the other <span className="tabular font-semibold">{formatPeso(Math.round((balanceDue - money.waiting) * 100) / 100)}</span> is still to collect.
                         </>
                       ) : (
                         <>; check it before pickup.</>
@@ -177,19 +269,20 @@ export function OrderView({
                   ) : (
                     <p className="text-[0.9375rem] text-ink">
                       <span className="font-semibold">Balance due: </span>
-                      <span className="tabular font-semibold">{formatPeso(balanceDue)}</span>. Record it under Price and payments before pickup.
+                      <span className="tabular font-semibold">{formatPeso(balanceDue)}</span>. Collect it before handing the order over.
                     </p>
                   )}
                   {isOwner && <div className="mt-1.5"><PaymentException orderId={o.id} kind="pickup" /></div>}
                 </div>
               )}
+              {payUpTop && <div className="mb-4">{pay}</div>}
               {money?.overrides.pickup && (
                 <p className="mb-4 text-[0.875rem] text-ink-2">
                   Owner allowed pickup before full payment: “{money.overrides.pickup.reason}”
                 </p>
               )}
-              {isOwner ? (
-                <HandoverPanel id={o.id} balanceDue={balanceDue} />
+              {isOwner || o.shop ? (
+                <HandoverPanel id={o.id} balanceDue={balanceDue} canReopen={isOwner && o.kind === "made"} />
               ) : (
                 <p className="text-[0.9375rem] text-ink-2">The owner completes the order when the customer picks it up.</p>
               )}
@@ -204,26 +297,6 @@ export function OrderView({
 
           {showProduction && (
             <Section title="Production" aside={<span className="tabular text-[0.875rem] text-ink-2">{stepsDone} of 5 done</span>}>
-              {waitingDown && money && (
-                <div className="mb-4 rounded-xl bg-ground-2 px-4 py-3 shadow-[inset_0_0_0_1px_var(--line)]">
-                  <p className="text-[0.9375rem] text-ink">
-                    <span className="font-semibold">Waiting for the down payment. </span>
-                    Production starts once <span className="tabular font-semibold">{formatPeso(money.downDue)}</span> is paid; so far{" "}
-                    <span className="tabular font-semibold">{formatPeso(money.paid)}</span>
-                    {money.waiting > 0 && money.waitingId && (
-                      <>
-                        {" "}(plus{" "}
-                        <Link href={`/admin/payments/${money.waitingId}`} className="font-semibold underline underline-offset-2">
-                          <span className="tabular">{formatPeso(money.waiting)}</span> to review
-                        </Link>
-                        )
-                      </>
-                    )}
-                    .
-                  </p>
-                  {isOwner && <div className="mt-1.5"><PaymentException orderId={o.id} kind="production" /></div>}
-                </div>
-              )}
               {money?.overrides.production && o.status === "accepted" && (
                 <p className="mb-4 text-[0.875rem] text-ink-2">Owner let production start before the down payment: “{money.overrides.production.reason}”</p>
               )}
@@ -255,12 +328,15 @@ export function OrderView({
             {o.items.length === 0 ? (
               <p className="text-[0.9375rem] text-ink-2">No items listed. Ask the customer for sizes and quantities.</p>
             ) : (
-              <ul className="border-t border-line">
+              <ul className={o.team_name || o.needed_by ? "border-t border-line" : "-mt-4"}>
                 {o.items.map((i) => (
                   <li key={i.id} className="flex items-start justify-between gap-4 border-b border-line py-3">
                     <div className="min-w-0">
                       <p className="text-[0.9375rem] font-semibold text-ink">{i.garment}</p>
-                      <p className="text-[0.875rem] text-ink-2">{[i.color, i.size].filter(Boolean).join(" · ") || "No color or size given"}</p>
+                      <p className="tabular text-[0.875rem] text-ink-2">
+                        {[i.color, i.size].filter(Boolean).join(" · ") || "No color or size given"}
+                        {i.price !== null && ` · ${formatPeso(i.price)} each`}
+                      </p>
                       {i.notes && <p className="mt-0.5 whitespace-pre-line text-[0.875rem] text-ink">{i.notes}</p>}
                     </div>
                     <span className="voice-board tabular shrink-0 text-[1.375rem] leading-none text-ink">×{i.quantity}</span>
@@ -268,9 +344,18 @@ export function OrderView({
                 ))}
               </ul>
             )}
-            {(o.description || o.notes) && (
+            {canChange && money && (
+              <div className="mt-4">
+                {money.waiting > 0 ? (
+                  <p className="text-[0.875rem] text-ink-2">Check the receipt the customer sent before changing the items.</p>
+                ) : (
+                  <ChangeItems orderId={o.id} kind={o.kind} items={o.items} paid={money.paid} />
+                )}
+              </div>
+            )}
+            {((o.description && !o.shop) || o.notes) && (
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                {o.description && (
+                {o.description && !o.shop && (
                   <div>
                     <p className="voice-label text-[0.75rem] text-ink-2">Request</p>
                     <p className="mt-1 text-[0.9375rem] leading-relaxed text-ink">{o.description}</p>
@@ -278,7 +363,7 @@ export function OrderView({
                 )}
                 {o.notes && (
                   <div>
-                    <p className="voice-label text-[0.75rem] text-ink-2">Notes</p>
+                    <p className="voice-label text-[0.75rem] text-ink-2">{o.shop ? "Names and numbers" : "Notes"}</p>
                     <p className="mt-1 whitespace-pre-line text-[0.9375rem] leading-relaxed text-ink">{o.notes}</p>
                   </div>
                 )}
@@ -343,11 +428,11 @@ export function OrderView({
                   </div>
                 </div>
                 <ul className="mt-3 flex flex-col gap-1.5 text-[0.9375rem]">
-                  {o.customer.phone && (
+                  {phone && (
                     <li className="flex items-center gap-2">
                       <Phone aria-hidden="true" className="size-4 text-ink-2" />
-                      <a href={`tel:${o.customer.phone.replace(/[^\d+]/g, "")}`} className="tabular text-ink hover:underline">
-                        {o.customer.phone}
+                      <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="tabular text-ink hover:underline">
+                        {phone}
                       </a>
                     </li>
                   )}
@@ -359,7 +444,7 @@ export function OrderView({
                       </a>
                     </li>
                   )}
-                  {!o.customer.phone && !o.customer.email && (
+                  {!phone && !o.customer.email && (
                     <li className="text-ink-2">No phone or email on file. {isOwner ? "Reach them through chat." : "The owner can reach them through chat."}</li>
                   )}
                 </ul>
@@ -474,11 +559,7 @@ export function OrderView({
               </ul>
             )}
 
-            {money?.migrated && ["accepted", "in_progress", "ready", "completed"].includes(o.status) && money.due > 0 && (o.customer || o.walk_in) && (
-              <div className="mt-4">
-                <RecordPayment orderId={o.id} customerId={o.customer?.id ?? WALK_IN_FOLDER} providers={providers} due={money.due} downLeft={Math.max(0, money.downDue - money.paid)} waiting={money.waiting} waitingId={money.waitingId} />
-              </div>
-            )}
+            {pay && !payUpTop && <div className="mt-4">{pay}</div>}
             {money && !money.migrated && o.total_price !== null && !closed && (
               <p className="mt-3 text-[0.8125rem] text-ink-2">Recording payments needs the latest database update ({PAYMENTS_MIGRATION}).</p>
             )}
@@ -506,7 +587,7 @@ export function OrderView({
                 )}
               </div>
             )}
-            {isOwner && o.status === "accepted" && (
+            {isOwner && o.status === "accepted" && !o.shop && (
               <div className="mt-5 border-t border-line pt-4">
                 <ReviewPanel id={o.id} status={o.status} price={o.total_price} />
               </div>
@@ -521,9 +602,9 @@ export function OrderView({
                   <div className="min-w-0">
                     <p className="text-[0.9375rem] text-ink">
                       <span className="font-semibold">
-                        {h.note && h.status === "in_progress" ? h.note : h.status === "pending" ? "Order placed" : STATUS_LABEL[h.status]}
+                        {h.note && (h.status === "in_progress" || PLAIN_NOTE.test(h.note)) ? h.note : h.status === "pending" ? "Order placed" : statusLabel(h.status, o.shop)}
                       </span>
-                      {h.note && h.status !== "in_progress" && <span className="block text-[0.875rem] text-ink-2">“{h.note}”</span>}
+                      {h.note && h.status !== "in_progress" && !PLAIN_NOTE.test(h.note) && <span className="block text-[0.875rem] text-ink-2">“{h.note}”</span>}
                     </p>
                     <p className="tabular text-[0.8125rem] text-ink-2">
                       {when(h.created_at)} · {h.by}

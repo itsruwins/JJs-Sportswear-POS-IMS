@@ -461,7 +461,8 @@ export type LoadedTicket = {
   /** Design tickets only. */
   design: DesignTicketInfo | null;
 };
-export type LoadTicketResult = { ok: true; ticket: LoadedTicket } | { ok: false; message: string };
+/** `orderId`: the ticket's order was approved and is paid for on its own page, not rung up as a sale. */
+export type LoadTicketResult = { ok: true; ticket: LoadedTicket } | { ok: false; message: string; orderId?: string };
 
 type TicketRow = {
   id: string;
@@ -473,6 +474,8 @@ type TicketRow = {
   roster?: string | null;
   expires_at: string;
   closed_at: string | null;
+  shop_order_id?: string | null;
+  custom_order_id?: string | null;
   profiles: ({ full_name: string | null; username: string; phone: string | null } & Partial<NameRow>) | null;
   counter_ticket_items: { position: number; variant_id: string | null; quantity: number; product_name: string; size: string | null; color: string | null; unit_price: number | string; held?: number }[] | null;
 };
@@ -489,7 +492,7 @@ export async function loadTicket(input: string): Promise<LoadTicketResult> {
     supabase
       .from("counter_tickets")
       .select(
-        `id, code, status, expires_at, closed_at, ${withKind ? "kind, team_name, needed_by, roster, " : ""}profiles!counter_tickets_customer_id_fkey (*), counter_ticket_items (position, variant_id, quantity, product_name, size, color, unit_price${withHeld ? ", held" : ""})`,
+        `id, code, status, expires_at, closed_at, ${withKind ? "kind, team_name, needed_by, roster, " : ""}${withHeld ? "shop_order_id, custom_order_id, " : ""}profiles!counter_tickets_customer_id_fkey (*), counter_ticket_items (position, variant_id, quantity, product_name, size, color, unit_price${withHeld ? ", held" : ""})`,
       )
       .eq("code", code)
       .maybeSingle<TicketRow>();
@@ -503,6 +506,8 @@ export async function loadTicket(input: string): Promise<LoadTicketResult> {
     return { ok: false, message: "We couldn’t look up the ticket. Check the connection and try again." };
   }
   if (!data) return { ok: false, message: `No ticket ${code}. Check the code with the customer.` };
+
+  if (data.shop_order_id && data.custom_order_id) return { ok: false, message: `Opening the order for ${code}…`, orderId: data.custom_order_id };
 
   const kind: TicketKind = data.kind === "design" ? "design" : "ready";
   const customer = data.profiles?.full_name?.trim() || (data.profiles ? `@${data.profiles.username}` : "Customer");

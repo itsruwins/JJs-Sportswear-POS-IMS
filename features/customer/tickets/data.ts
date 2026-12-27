@@ -162,7 +162,7 @@ function toLine(i: ItemRow): TicketLine {
   };
 }
 
-/** Every ticket but the ones folded into a newer ticket, newest first. */
+/** Every ticket but the ones folded into a newer ticket and the ones whose approved order is on the list itself, newest first. */
 export async function fetchMyTickets(supabase: SupabaseClient, customerId: string) {
   const { data, error } = await newest((level) =>
     supabase
@@ -174,7 +174,7 @@ export async function fetchMyTickets(supabase: SupabaseClient, customerId: strin
       .limit(50)
       .returns<TicketRow[]>(),
   );
-  return { tickets: (data ?? []).map(toSummary), error, missing: ticketsMissing(error) };
+  return { tickets: (data ?? []).map(toSummary).filter((t) => !(t.approved && t.order)), error, missing: ticketsMissing(error) };
 }
 
 /** One ticket by its code, with its lines against today's stock. */

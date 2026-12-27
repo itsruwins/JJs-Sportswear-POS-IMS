@@ -7,6 +7,7 @@ import { SHOP } from "@/lib/shop";
 import { ORDER_TABLES } from "@/features/shared/orders/tables";
 import { fetchMyOrder } from "@/features/customer/orders/data";
 import { fetchProviders } from "@/features/shared/payments/data";
+import { ticketQr } from "@/features/customer/tickets/qr";
 import { requireCustomer } from "@/features/customer/shell/session";
 
 export const metadata: Metadata = { title: "Order" };
@@ -29,6 +30,11 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     );
   }
   if (!order) notFound();
+  // The code works at the counter until the order is handed over or stopped.
+  const qr = order.ticketCode && ["accepted", "in_progress", "ready"].includes(order.status) ? await ticketQr(order.ticketCode) : null;
+  // Rendered per request: how much time is left to pay is decided at this visit.
+  // eslint-disable-next-line react-hooks/purity
+  const now = Date.now();
   const flash = sp.sent ? "sent" : sp.saved ? "saved" : null;
   return (
     <>
@@ -36,6 +42,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       <OrderDetailView
         order={order}
         flash={flash}
+        qr={qr}
+        now={now}
         uid={profile.id}
         providers={providers.filter((p) => p.isActive && p.acceptsOnline)}
         pickup={{ name: SHOP.name, address: SHOP.address, city: SHOP.city, hours: SHOP.hours, phone: SHOP.phone }}

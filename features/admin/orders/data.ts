@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { deadlineOf, type Deadline, type OrderKind } from "@/features/shared/orders/model";
 
 export type OrderStatus = "pending" | "accepted" | "in_progress" | "ready" | "completed" | "declined" | "cancelled";
 export type Step = "printing" | "cutting" | "sewing" | "inspection" | "packing";
@@ -61,7 +62,28 @@ async function walkInsFor(supabase: SupabaseClient, ids: string[]) {
   return byId;
 }
 
-export type OrderSummary = {
+/** How an order came in, and its time to pay. Read on their own, so orders still load before the deadlines migration runs. */
+export type OrderRules = {
+  /** Checked out from the cart and approved: its prices are fixed and it has a ticket. */
+  shop: boolean;
+  kind: OrderKind;
+  deadline: Deadline | null;
+  /** Partly paid when the time ran out: the owner decides. */
+  overdue: boolean;
+  /** Accepted with a time to pay, so it moves on by itself once half is paid. */
+  timed: boolean;
+};
+type RulesRow = { id: string; kind: OrderKind; created_via: string; pay_started_at: string | null; pay_by: string | null; pay_left: string | null; pay_overdue_at: string | null };
+const RULES = "id, kind, created_via, pay_started_at, pay_by, pay_left, pay_overdue_at";
+const rulesOf = (r?: RulesRow | null): OrderRules => ({
+  shop: r?.created_via === "shop",
+  kind: r?.kind ?? "made",
+  deadline: r ? deadlineOf(r) : null,
+  overdue: !!r?.pay_overdue_at,
+  timed: !!r?.pay_started_at,
+});
+
+export type OrderSummary = OrderRules & {
   id: string;
   order_number: string;
   status: OrderStatus;
@@ -125,18 +147,24 @@ export async function fetchOrders(supabase: SupabaseClient, view: OrderView, q: 
     team_name: null,
     needed_by: null,
     walk_in: null,
+    ...rulesOf(),
   }));
   // Team and needed-by come with the customer request migration; read them on their own,
   // so the list still loads before it runs.
   if (orders.length) {
     const extra = await supabase.from("custom_orders").select("id, team_name, needed_by").in("id", orders.map((o) => o.id));
     const byId = new Map(((extra.data ?? []) as { id: string; team_name: string | null; needed_by: string | null }[]).map((e) => [e.id, e]));
-    const walkIns = await walkInsFor(supabase, orders.map((o) => o.id));
+    const [walkIns, { data: rules }] = await Promise.all([
+      walkInsFor(supabase, orders.map((o) => o.id)),
+      supabase.from("custom_orders").select(RULES).in("id", orders.map((o) => o.id)).returns<RulesRow[]>(),
+    ]);
+    const rulesById = new Map((rules ?? []).map((r) => [r.id, r]));
     orders = orders.map((o) => ({
       ...o,
       team_name: byId.get(o.id)?.team_name ?? null,
       needed_by: byId.get(o.id)?.needed_by ?? null,
       walk_in: walkIns.get(o.id) ?? null,
+      ...rulesOf(rulesById.get(o.id)),
     }));
   }
   if (needle) {
@@ -158,7 +186,22 @@ export async function fetchOrders(supabase: SupabaseClient, view: OrderView, q: 
   return { orders: orders.slice(0, LIST_LIMIT), more, counts, migrated, error: null };
 }
 
-export type OrderDetail = {
+export type OrderItem = {
+  id: string;
+  garment: string;
+  color: string | null;
+  size: string | null;
+  quantity: number;
+  notes: string | null;
+  /** The size and color it was ordered from, and its price then (checkouts and counter orders). */
+  variantId: string | null;
+  price: number | null;
+};
+
+export type OrderDetail = OrderRules & {
+  /** Checkouts: the code the customer shows, and the number they gave. */
+  ticketCode: string | null;
+  contact_phone: string | null;
   id: string;
   order_number: string;
   status: OrderStatus;
@@ -171,7 +214,7 @@ export type OrderDetail = {
   ready_at: string | null;
   completed_at: string | null;
   customer: Person;
-  items: { id: string; garment: string; color: string | null; size: string | null; quantity: number; notes: string | null }[];
+  items: OrderItem[];
   design: { prompt: string; image: string | null } | null;
   steps: Partial<Record<Step, { done_at: string; by: string }>>;
   photos: { id: string; path: string; url: string | null }[];
@@ -203,13 +246,27 @@ export async function fetchOrder(supabase: SupabaseClient, id: string): Promise<
   if (error) return { order: null, error: "We couldn’t load this order just now. Refresh the page to try again." };
   if (!data) return { order: null, error: null };
 
-  const [stepsRes, photosRes, requestRes, walkIns] = await Promise.all([
+  type ExtraRow = RulesRow & {
+    contact_phone: string | null;
+    counter_tickets: { code: string } | { code: string }[] | null;
+    custom_order_items: { id: string; variant_id: string | null; unit_price: number | string | null }[] | null;
+    order_status_history: { id: string; automatic: boolean }[] | null;
+  };
+  const [stepsRes, photosRes, requestRes, walkIns, { data: extra }] = await Promise.all([
     supabase.from("custom_order_steps").select("step, done_at, actor:profiles (username, full_name)").eq("order_id", id),
     supabase.from("custom_order_photos").select("id, path, created_at").eq("order_id", id).order("created_at"),
     // Read on its own: these columns only exist once the customer request migration has run.
     supabase.from("custom_orders").select("team_name, needed_by, reference_images").eq("id", id).maybeSingle(),
     walkInsFor(supabase, [id]),
+    supabase
+      .from("custom_orders")
+      .select(`${RULES}, contact_phone, counter_tickets (code), custom_order_items (id, variant_id, unit_price), order_status_history (id, automatic)`)
+      .eq("id", id)
+      .maybeSingle<ExtraRow>(),
   ]);
+  const ticket = Array.isArray(extra?.counter_tickets) ? extra.counter_tickets[0] : extra?.counter_tickets;
+  const priced = new Map((extra?.custom_order_items ?? []).map((i) => [i.id, i]));
+  const automatic = new Set((extra?.order_status_history ?? []).filter((h) => h.automatic).map((h) => h.id));
   const request = (requestRes.data ?? null) as { team_name: string | null; needed_by: string | null; reference_images: string[] | null } | null;
   const refPaths = request?.reference_images ?? [];
   const refSigned = refPaths.length ? await supabase.storage.from("order-references").createSignedUrls(refPaths, SIGNED_FOR) : null;
@@ -229,7 +286,7 @@ export async function fetchOrder(supabase: SupabaseClient, id: string): Promise<
     ready_at: string | null;
     completed_at: string | null;
     customer: Person;
-    custom_order_items: (OrderDetail["items"][number] & { created_at: string })[] | null;
+    custom_order_items: (Omit<OrderItem, "variantId" | "price"> & { created_at: string })[] | null;
     ai_design: { prompt: string; generated_image_url: string | null } | null;
     order_status_history: { id: string; status: OrderStatus; note: string | null; created_at: string; actor: { username: string; full_name: string | null } | null }[] | null;
   };
@@ -265,18 +322,26 @@ export async function fetchOrder(supabase: SupabaseClient, id: string): Promise<
       ready_at: r.ready_at,
       completed_at: r.completed_at,
       customer: r.customer,
-      items: (r.custom_order_items ?? []).sort((a, b) => a.created_at.localeCompare(b.created_at)),
+      items: (r.custom_order_items ?? [])
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .map((i) => {
+          const p = priced.get(i.id);
+          return { ...i, variantId: p?.variant_id ?? null, price: p?.unit_price == null ? null : Number(p.unit_price) };
+        }),
       design: r.ai_design ? { prompt: r.ai_design.prompt, image: designImage } : null,
       steps,
       photos: photoRows.map((p) => ({ id: p.id, path: p.path, url: urlFor.get(p.path) ?? null })),
       history: (r.order_status_history ?? [])
-        .map((h) => ({ id: h.id, status: h.status, note: h.note, created_at: h.created_at, by: nameOf(h.actor) }))
+        .map((h) => ({ id: h.id, status: h.status, note: h.note, created_at: h.created_at, by: automatic.has(h.id) ? "Done by the system" : nameOf(h.actor) }))
         .sort((a, b) => b.created_at.localeCompare(a.created_at)),
       migrated,
       team_name: request?.team_name ?? null,
       needed_by: request?.needed_by ?? null,
       references: refPaths.map((path) => ({ path, url: refUrl.get(path) ?? null })),
       walk_in: walkIns.get(id) ?? null,
+      ticketCode: ticket?.code ?? null,
+      contact_phone: extra?.contact_phone ?? null,
+      ...rulesOf(extra),
     },
     error: null,
   };

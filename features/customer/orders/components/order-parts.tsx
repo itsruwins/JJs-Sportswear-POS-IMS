@@ -1,10 +1,11 @@
-import { STATUS_TEXT, type OrderStatus } from "@/features/customer/orders/model";
+import { statusText, type OrderStatus } from "@/features/customer/orders/model";
+import type { OrderKind } from "@/features/shared/orders/model";
 
 /**
  * Status in the admin's pill language: moving orders are outlined ink, Ready is solid ink,
  * closed ones are muted. Amber is saved for what the customer has to act on (C4: payments).
  */
-export function StatusPill({ status }: { status: OrderStatus }) {
+export function StatusPill({ status, shop }: { status: OrderStatus; shop?: boolean }) {
   const tone =
     status === "ready"
       ? "bg-ink text-ground"
@@ -13,25 +14,33 @@ export function StatusPill({ status }: { status: OrderStatus }) {
         : "text-ink shadow-[inset_0_0_0_1.5px_var(--ink)]";
   return (
     <span className={`inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full px-3 text-[0.8125rem] font-semibold ${tone}`}>
-      {STATUS_TEXT[status]}
+      {statusText(status, shop)}
     </span>
   );
 }
 
-const TRACK = ["Sent", "Accepted", "In production", "Ready", "Picked up"];
-const RANK: Record<OrderStatus, number> = { pending: 0, accepted: 1, in_progress: 2, ready: 3, completed: 4, declined: -1, cancelled: -1 };
+type Stage = { at: OrderStatus; label: string };
+const TRACK: Stage[] = [
+  { at: "pending", label: "Sent" },
+  { at: "accepted", label: "Accepted" },
+  { at: "in_progress", label: "In production" },
+  { at: "ready", label: "Ready" },
+  { at: "completed", label: "Picked up" },
+];
 
 /**
  * The order's board: a lamp per stage, passed ones lit, the current one live. Idle when there's no order yet.
- * `first` names the opening stage: "Sent" for a request, "Ordered" for an order taken at the counter.
+ * `first` names the opening stage: "Sent" for a request, "Ordered" for an order taken at the counter
+ * or checked out. A checked-out order is approved, and ready-made items skip production.
  */
-export function StageStrip({ status, first = "Sent" }: { status: OrderStatus | null; first?: string }) {
-  const rank = status ? RANK[status] : -1;
+export function StageStrip({ status, first = "Sent", shop, kind = "made" }: { status: OrderStatus | null; first?: string; shop?: boolean; kind?: OrderKind }) {
+  const stages = TRACK.filter((s) => kind === "made" || s.at !== "in_progress").map((s) => (s.at === "pending" ? first : s.at === "accepted" && shop ? "Approved" : s.label));
+  const rank = TRACK.filter((s) => kind === "made" || s.at !== "in_progress").findIndex((s) => s.at === status);
   const done = status === "completed";
   return (
     <div className="board rounded-[1.25rem] px-4 py-3.5 text-board-ink sm:px-5">
-      <ol aria-label="Order progress" className="grid grid-cols-5 gap-2">
-        {[first, ...TRACK.slice(1)].map((label, i) => {
+      <ol aria-label="Order progress" className={`grid gap-2 ${stages.length === 4 ? "grid-cols-4" : "grid-cols-5"}`}>
+        {stages.map((label, i) => {
           const passed = rank > i || done;
           const live = rank === i && !done;
           return (

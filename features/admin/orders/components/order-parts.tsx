@@ -1,13 +1,17 @@
 import { STATUS_LABEL, type OrderStatus } from "@/features/admin/orders/data";
 
+/** The status in words. Checked-out orders are approved; custom requests are accepted. */
+export const statusLabel = (status: OrderStatus, shop = false) => (shop && status === "accepted" ? "Approved" : STATUS_LABEL[status]);
+
 /**
- * An order's status. Amber marks the one state waiting on the shop (a new order to review);
+ * An order's status. Amber marks what's waiting on the shop (a new order to review, or a
+ * partly paid one whose time is up, which the owner decides);
  * the rest are ink, filled once the order is ready to hand over, muted once it's closed.
  */
-export function StatusPill({ status, progress }: { status: OrderStatus; progress?: number }) {
+export function StatusPill({ status, progress, overdue, shop }: { status: OrderStatus; progress?: number; overdue?: boolean; shop?: boolean }) {
   const base = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[0.75rem] font-semibold";
   const tone =
-    status === "pending"
+    status === "pending" || overdue
       ? "bg-signal text-signal-ink"
       : status === "ready"
         ? "bg-ink text-ground"
@@ -16,7 +20,7 @@ export function StatusPill({ status, progress }: { status: OrderStatus; progress
           : "bg-ground-2 text-ink-2 shadow-[inset_0_0_0_1px_var(--line)]";
   return (
     <span className={`${base} ${tone}`}>
-      {STATUS_LABEL[status]}
+      {overdue ? "Time to pay is up" : statusLabel(status, shop)}
       {status === "in_progress" && progress !== undefined && <span className="tabular font-normal">· {progress}/5</span>}
     </span>
   );

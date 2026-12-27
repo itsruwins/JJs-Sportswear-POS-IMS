@@ -24,7 +24,7 @@ export function SalesReportView({ report: r, periodLabel, csv }: { report: Sales
       <div className="mt-8 border-y border-line py-8">
         <p className="text-[1rem] font-semibold text-ink">No sales in this period</p>
         <p className="mt-1 max-w-[56ch] text-[0.9375rem] text-ink-2">
-          Sales and custom-order payments from{" "}
+          Sales and order payments from{" "}
           <Link href="/admin/pos" className="font-semibold text-ink underline underline-offset-2">
             Point of sale
           </Link>{" "}
@@ -59,7 +59,7 @@ export function SalesReportView({ report: r, periodLabel, csv }: { report: Sales
         {hasOrders && (
           <p className="mb-3 text-[0.875rem] text-ink-2">
             Shelf sales <span className="tabular font-semibold text-ink">{formatPeso(t.shelf_revenue)}</span>
-            {" · "}Custom-order payments <span className="tabular font-semibold text-ink">{formatPeso(t.order_payments)}</span> ({t.order_payment_count})
+            {" · "}Order payments <span className="tabular font-semibold text-ink">{formatPeso(t.order_payments)}</span> ({t.order_payment_count})
             {t.refund_count > 0 && (
               <>
                 {" · "}Refunds <span className="tabular font-semibold text-ink">−{formatPeso(t.refunds)}</span> ({t.refund_count})
@@ -81,7 +81,7 @@ export function SalesReportView({ report: r, periodLabel, csv }: { report: Sales
       </ReportSection>
 
 
-      <ReportSection id="best-title" title="Best sellers" note="Shelf products by sales total; sizes and colors by pieces">
+      <ReportSection id="best-title" title="Best sellers" note="Ready-made items sold at the counter or picked up, by sales total; sizes and colors by pieces">
         <div className="grid gap-x-10 gap-y-8 pt-2 lg:grid-cols-2">
           <div>
             <TableTitle id="best-products" title="Products" csv={`${csv}&kind=sales-products`} label="Best-selling products" />
@@ -106,7 +106,7 @@ export function SalesReportView({ report: r, periodLabel, csv }: { report: Sales
                       </th>
                       <td className={`${td} ${num} text-ink`}>{x.pieces}</td>
                       <td className={`${td} ${num} font-semibold text-ink`}>{formatPeso(x.revenue)}</td>
-                      <td className={`${td} ${num} pr-0 text-ink-2`}>{share(x.revenue, t.shelf_revenue)}</td>
+                      <td className={`${td} ${num} pr-0 text-ink-2`}>{share(x.revenue, t.items_revenue)}</td>
                     </tr>
                   ))}
                 </tbody>

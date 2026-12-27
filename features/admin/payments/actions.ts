@@ -1,5 +1,6 @@
 "use server";
 
+import { DEADLINES_MIGRATION } from "@/features/shared/orders/model";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { COUNTER_MIGRATION, PAYMENTS_MIGRATION, type RefundMethod } from "./data";
 import { cleanReference } from "@/features/shared/payments/model";
@@ -99,12 +100,16 @@ export async function recordPayment(
   return { ok: true, message: `${formatPeso(value)} recorded.${told}`, id: (data as { id?: string } | null)?.id };
 }
 
-export async function verifyPayment(id: string): Promise<PayResult> {
+/** Accepts a customer's receipt for the amount that reached the shop's account. */
+export async function verifyPayment(id: string, received: number): Promise<PayResult> {
   const { supabase } = await requireStaff();
   if (!validId(id)) return { ok: false, message: "That payment doesn’t exist." };
-  const { error } = await supabase.rpc("verify_payment", { p_payment_id: id });
+  const value = amountOf(received);
+  if (value === null) return { ok: false, message: "Enter the amount that arrived." };
+  const { error } = await supabase.rpc("accept_payment", { p_payment_id: id, p_received: value });
+  if (error?.code === "PGRST202") return { ok: false, message: `Checking receipts needs the latest database update (${DEADLINES_MIGRATION}).` };
   if (error) return explain(error, "We couldn’t verify the payment. Try again.");
-  return { ok: true, message: "Payment verified. The customer has been told." };
+  return { ok: true, message: `${formatPeso(value)} verified. The customer has been told.` };
 }
 
 export async function rejectPayment(id: string, reason: string): Promise<PayResult> {

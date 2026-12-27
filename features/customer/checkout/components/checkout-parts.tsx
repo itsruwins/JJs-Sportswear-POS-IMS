@@ -40,8 +40,8 @@ export function OrderTotal({ total }: { total: number }) {
 export function NextSteps({ kind }: { kind: ShopOrderKind }) {
   const steps = [
     kind === "design" ? "The shop checks the design and the cloth. You’ll get a notification with the answer." : "The shop checks the stock. You’ll get a notification with the answer.",
-    `Once it’s approved you get a ticket with a QR code, and ${PAY_DAYS} days to pay at least half.`,
-    kind === "design" ? "Your order is made after that payment. Pay the rest when you pick it up." : "Show the ticket at the shop, pay the rest, and take your items.",
+    `Once it’s approved you get a ticket with a QR code, and ${PAY_DAYS} days to pay at least half, online or at the shop.`,
+    kind === "design" ? "Your order is made after that payment. Pay the rest when you pick it up." : "Your items are then ready. Show the ticket at the shop, pay the rest, and take them.",
   ];
   return (
     <ol className="mt-1 text-[0.9375rem] leading-relaxed text-ink-2">
