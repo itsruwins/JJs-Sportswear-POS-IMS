@@ -32,7 +32,7 @@ Design it. Track it. Wear it. One place covers the whole journey of a custom tea
 ## Capabilities and Constraints
 
 - Stack: Next.js 16 (App Router), React 19, Tailwind CSS 4, Supabase (Auth plus Postgres; schema in `supabase/migrations`).
-- Confirmed features: product catalog with variants (size, color, SKU, price, stock), product tags and search, inventory transactions, low-stock alerts, POS sales with receipts, AI design generation, custom orders with items and status history, down-payment/balance payments, customer-staff chat, notifications, and sales and inventory reports.
+- Confirmed features: product catalog with variants (size, color, SKU, price, stock), product tags and search, inventory transactions, low-stock alerts, POS sales with receipts, AI design generation, checkout with owner approval, custom orders with items and status history, down-payment/balance payments, customer-staff chat, notifications, and sales and inventory reports.
 - Out of scope: RFID, IoT, automatic supplier ordering or purchase recommendations, SMS notifications, accounting, and payroll. The system is built for J&J Crafts & Sportswear only.
 - Display name: **J&J Crafts & Sportswear**, or **J&J** where space is tight. Both live in `lib/shop.ts` (`SHOP.name`, `SHOP.short`).
 

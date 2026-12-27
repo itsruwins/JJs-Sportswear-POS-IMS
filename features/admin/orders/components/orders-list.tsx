@@ -5,21 +5,93 @@ import Link from "next/link";
 import { ChevronRight, ClipboardList, Search, X } from "lucide-react";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import type { OrderSummary, OrderView } from "@/features/admin/orders/data";
-import { buyerName, StatusPill } from "./order-parts";
+import type { ShopOrderSummary } from "@/features/admin/approvals/data";
+import { ShopOrderPill } from "@/features/admin/approvals/components/approval-parts";
+import { piecesOf, totalOf } from "@/features/shared/orders/model";
+import { buyerName, personName, StatusPill } from "./order-parts";
 
-/** Orders in the current tab, with a search over order number, customer, and what they asked for. */
-export function OrdersList({ orders, ages, emptyNote, view }: { orders: OrderSummary[]; ages: Record<string, string>; emptyNote: string; view: OrderView }) {
+const day = (iso: string) => new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric" }).format(new Date(`${iso}T00:00:00+08:00`));
+
+/** One row, whether it's a checked-out order or a custom request. */
+type Row = {
+  id: string;
+  href: string;
+  number: string;
+  at: string;
+  /** Waiting for the owner's answer: these lead the list. */
+  waiting: boolean;
+  pill: React.ReactNode;
+  buyer: string;
+  sub: string;
+  items: string[];
+  pieces: number;
+  total: number | null;
+  /** Everything the search looks at. */
+  text: string;
+};
+const searchable = (parts: (string | null | undefined)[]) => parts.filter(Boolean).join("\n").toLowerCase();
+
+function shopRow(o: ShopOrderSummary, from: string): Row {
+  const items = [...new Set(o.lines.map((l) => l.name))];
+  return {
+    id: o.id,
+    href: `/admin/orders/shop/${o.id}${from}`,
+    number: o.number,
+    at: o.createdAt,
+    waiting: o.status === "pending",
+    pill: <ShopOrderPill status={o.status} />,
+    buyer: personName(o.customer),
+    sub: [o.team, o.neededBy && `Needed ${day(o.neededBy)}`, o.status === "approved" && o.ticket?.code].filter(Boolean).join(" · "),
+    items,
+    pieces: piecesOf(o.lines),
+    total: totalOf(o.lines),
+    text: searchable([o.number, o.customer?.username, o.customer?.full_name, o.phone, o.team, o.ticket?.code, ...items]),
+  };
+}
+
+function customRow(o: OrderSummary, from: string): Row {
+  return {
+    id: o.id,
+    href: `/admin/orders/${o.id}${from}`,
+    number: o.order_number,
+    at: o.created_at,
+    waiting: o.status === "pending",
+    pill: <StatusPill status={o.status} progress={o.stepsDone} />,
+    buyer: buyerName(o),
+    sub: [o.team_name, o.needed_by && `Needed ${day(o.needed_by)}`].filter(Boolean).join(" · "),
+    items: o.garments,
+    pieces: o.pieces,
+    total: o.total_price,
+    text: searchable([o.order_number, o.customer?.username, o.customer?.full_name, o.walk_in?.name, o.walk_in?.phone, o.description, o.team_name, ...o.garments]),
+  };
+}
+
+/** Orders in the current tab, checked-out ones and custom requests together, with a search over number, customer, and items. */
+export function OrdersList({
+  orders,
+  shopOrders,
+  ages,
+  emptyNote,
+  view,
+}: {
+  orders: OrderSummary[];
+  shopOrders: ShopOrderSummary[];
+  ages: Record<string, string>;
+  emptyNote: string;
+  view: OrderView;
+}) {
   const searchId = useId();
   const [q, setQ] = useState("");
+  const rows = useMemo(() => {
+    const from = view === "open" ? "" : `?from=${view}`;
+    return [...shopOrders.map((o) => shopRow(o, from)), ...orders.map((o) => customRow(o, from))].sort(
+      (a, b) => Number(b.waiting) - Number(a.waiting) || new Date(b.at).getTime() - new Date(a.at).getTime(),
+    );
+  }, [orders, shopOrders, view]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase().replace(/^@/, "");
-    if (!needle) return orders;
-    return orders.filter((o) =>
-      [o.order_number, o.customer?.username, o.customer?.full_name, o.walk_in?.name, o.walk_in?.phone, o.description, ...o.garments]
-        .filter(Boolean)
-        .some((t) => t!.toLowerCase().includes(needle)),
-    );
-  }, [orders, q]);
+    return needle ? rows.filter((r) => r.text.includes(needle)) : rows;
+  }, [rows, q]);
 
   return (
     <div>
@@ -65,35 +137,29 @@ export function OrdersList({ orders, ages, emptyNote, view }: { orders: OrderSum
           {shown.map((o) => (
             <li key={o.id} className="border-b border-line">
               <Link
-                href={view === "open" ? `/admin/orders/${o.id}` : `/admin/orders/${o.id}?from=${view}`}
+                href={o.href}
                 className="press grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1.5 py-3.5 hover:bg-ground-2/60 lg:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,1.4fr)_7rem_9rem_1.25rem] lg:items-center lg:gap-x-6"
               >
                 <span className="min-w-0">
-                  <span className="tabular block text-[0.9375rem] font-semibold text-ink">{o.order_number}</span>
+                  <span className="tabular block text-[0.9375rem] font-semibold text-ink">{o.number}</span>
                   <span className="block text-[0.8125rem] text-ink-2">{ages[o.id]}</span>
                 </span>
                 <span className="col-start-2 row-start-1 justify-self-end lg:order-4 lg:col-start-auto lg:row-start-auto">
-                  <StatusPill status={o.status} progress={o.stepsDone} />
+                  {o.pill}
                 </span>
                 <span className="min-w-0 lg:order-2">
-                  <span className="block truncate text-[0.9375rem] text-ink">{buyerName(o)}</span>
-                  {(o.team_name || o.needed_by) && (
-                    <span className="block truncate text-[0.8125rem] text-ink-2">
-                      {[o.team_name, o.needed_by && `Needed ${new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric" }).format(new Date(`${o.needed_by}T00:00:00+08:00`))}`]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
+                  <span className="block truncate text-[0.9375rem] text-ink">{o.buyer}</span>
+                  {o.sub && <span className="block truncate text-[0.8125rem] text-ink-2">{o.sub}</span>}
                 </span>
                 <span className="col-span-2 min-w-0 text-[0.875rem] text-ink-2 lg:order-3 lg:col-span-1">
-                  <span className="block truncate">{o.garments.join(", ") || "No items listed"}</span>
+                  <span className="block truncate">{o.items.join(", ") || "No items listed"}</span>
                   <span className="tabular">
                     {o.pieces} {o.pieces === 1 ? "piece" : "pieces"}
                   </span>
-                  <span className="tabular lg:hidden"> · {o.total_price !== null ? formatPeso(o.total_price) : "Needs a price"}</span>
+                  <span className="tabular lg:hidden"> · {o.total !== null ? formatPeso(o.total) : "Needs a price"}</span>
                 </span>
                 <span className="tabular hidden text-right text-[0.9375rem] font-semibold text-ink lg:order-3 lg:block">
-                  {o.total_price !== null ? formatPeso(o.total_price) : <span className="font-normal text-ink-2">Needs a price</span>}
+                  {o.total !== null ? formatPeso(o.total) : <span className="font-normal text-ink-2">Needs a price</span>}
                 </span>
                 <ChevronRight aria-hidden="true" className="hidden size-4 text-ink-2 lg:order-5 lg:block" />
               </Link>

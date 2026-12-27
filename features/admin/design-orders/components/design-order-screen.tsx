@@ -323,7 +323,7 @@ export function DesignOrderScreen({
       setBusy(false);
     } catch {
       // The reply was lost: the order may have gone in. The same key can't place it twice.
-      setError({ text: "We couldn’t confirm the order went through. Check Custom orders before placing it again." });
+      setError({ text: "We couldn’t confirm the order went through. Check Orders before placing it again." });
       setBusy(false);
     }
   };

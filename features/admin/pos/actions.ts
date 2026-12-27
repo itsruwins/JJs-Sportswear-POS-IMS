@@ -446,7 +446,8 @@ const overrideError = (code?: string) =>
 // Counter tickets: a customer's cart, sealed into a code, loaded into the sale
 // ---------------------------------------------------------------------------
 
-export type TicketLine = { variantId: string | null; quantity: number; name: string; size: string | null; color: string | null; price: number };
+/** `held`: pieces of this line already set aside for the ticket, so they aren't in the stock count. */
+export type TicketLine = { variantId: string | null; quantity: number; held: number; name: string; size: string | null; color: string | null; price: number };
 /** What a design ticket brings to the Designs tab besides its pieces: the buyer from the account, and the team details. */
 export type DesignTicketInfo = { name: string; nameParts: NameParts; phone: string; team: string; neededBy: string; roster: string };
 export type LoadedTicket = {
@@ -473,7 +474,7 @@ type TicketRow = {
   expires_at: string;
   closed_at: string | null;
   profiles: ({ full_name: string | null; username: string; phone: string | null } & Partial<NameRow>) | null;
-  counter_ticket_items: { position: number; variant_id: string | null; quantity: number; product_name: string; size: string | null; color: string | null; unit_price: number | string }[] | null;
+  counter_ticket_items: { position: number; variant_id: string | null; quantity: number; product_name: string; size: string | null; color: string | null; unit_price: number | string; held?: number }[] | null;
 };
 
 /** Looks up a ticket by its code (typed, scanned, or read off the customer's phone), of either kind. */
@@ -483,16 +484,18 @@ export async function loadTicket(input: string): Promise<LoadTicketResult> {
   if (!code) return { ok: false, message: "That isn’t a ticket code. Codes look like JJ-7K3QM." };
 
   // A ticket's kind and team details come with 20261027000000_design_tickets.sql; before it, every ticket is ready-made.
-  const run = (withKind: boolean) =>
+  // Pieces set aside come with 20261101000000_order_approval.sql.
+  const run = (withKind: boolean, withHeld: boolean) =>
     supabase
       .from("counter_tickets")
       .select(
-        `id, code, status, expires_at, closed_at, ${withKind ? "kind, team_name, needed_by, roster, " : ""}profiles!counter_tickets_customer_id_fkey (*), counter_ticket_items (position, variant_id, quantity, product_name, size, color, unit_price)`,
+        `id, code, status, expires_at, closed_at, ${withKind ? "kind, team_name, needed_by, roster, " : ""}profiles!counter_tickets_customer_id_fkey (*), counter_ticket_items (position, variant_id, quantity, product_name, size, color, unit_price${withHeld ? ", held" : ""})`,
       )
       .eq("code", code)
       .maybeSingle<TicketRow>();
-  let { data, error } = await run(true);
-  if (error?.code === "42703") ({ data, error } = await run(false));
+  let { data, error } = await run(true, true);
+  if (error?.code === "42703") ({ data, error } = await run(true, false));
+  if (error?.code === "42703") ({ data, error } = await run(false, false));
   if (error) {
     if (error.code === "PGRST205" || error.code === "42P01") {
       return { ok: false, message: "Counter tickets need the latest database update (supabase/migrations/20261024000000_counter_tickets.sql)." };
@@ -509,11 +512,11 @@ export async function loadTicket(input: string): Promise<LoadTicketResult> {
     case "paid":
       return { ok: false, message: `${code} was already paid${when}.` };
     case "ordered":
-      return { ok: false, message: `${code} was already taken as an order${when}. Find it in Custom orders.` };
+      return { ok: false, message: `${code} was already taken as an order${when}. Find it in Orders.` };
     case "expired":
       return {
         ok: false,
-        message: `${code} expired on ${ticketTime(data.expires_at)}. ${customer} can put its ${kind === "design" ? "designs" : "items"} back in their cart and make a new ticket.`,
+        message: `${code} expired on ${ticketTime(data.expires_at)}. ${customer} can put its ${kind === "design" ? "designs" : "items"} back in their cart and check out again.`,
       };
     case "cancelled":
       return { ok: false, message: `${customer} cancelled ${code}. Ask for their latest ticket.` };
@@ -523,7 +526,7 @@ export async function loadTicket(input: string): Promise<LoadTicketResult> {
 
   const lines = [...(data.counter_ticket_items ?? [])]
     .sort((a, b) => a.position - b.position)
-    .map((i) => ({ variantId: i.variant_id, quantity: i.quantity, name: i.product_name, size: i.size, color: i.color, price: Number(i.unit_price) }));
+    .map((i) => ({ variantId: i.variant_id, quantity: i.quantity, held: i.held ?? 0, name: i.product_name, size: i.size, color: i.color, price: Number(i.unit_price) }));
   const design =
     kind === "design"
       ? {

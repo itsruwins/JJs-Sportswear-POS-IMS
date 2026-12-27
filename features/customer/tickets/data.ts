@@ -17,6 +17,8 @@ export type TicketSummary = {
   /** At the prices the ticket was made with. */
   total: number;
   names: string[];
+  /** Made when the shop approved an order: 5 days to pay at least half, and settled (it can't be edited or taken back). */
+  approved: boolean;
   /** Design tickets: the optional team details (all null on a ready-made ticket). */
   team: string | null;
   neededBy: string | null;
@@ -80,6 +82,7 @@ type TicketRow = {
   closed_at: string | null;
   counter_ticket_items: ItemRow[] | null;
   custom_order?: OrderRow | null;
+  shop_order_id?: string | null;
 };
 
 type OrderRow = {
@@ -99,13 +102,13 @@ const ORDER = "custom_order:custom_orders (id, order_number, status, total_price
 const SUMMARY_ITEMS = "counter_ticket_items (position, product_name, size, color, unit_price, quantity)";
 const DETAIL_ITEMS =
   "counter_ticket_items (position, variant_id, product_name, size, color, unit_price, quantity, product_variants (stock_quantity, is_active, products (is_active, made_to_order)))";
-/** 2: kind and order; 1: kind only (before the orders update); 0: neither (before the design tickets update). */
-type Level = 0 | 1 | 2;
-const select = (items: string, level: Level) => [BASE, level >= 1 ? KIND : "", level === 2 ? ORDER : "", items].filter(Boolean).join(", ");
+/** 3: the approved order (20261101000000_order_approval.sql); 2: kind and order; 1: kind only (before the orders update); 0: neither (before the design tickets update). */
+type Level = 0 | 1 | 2 | 3;
+const select = (items: string, level: Level) => [BASE, level >= 3 ? "shop_order_id" : "", level >= 1 ? KIND : "", level >= 2 ? ORDER : "", items].filter(Boolean).join(", ");
 const olderTickets = (e: { code?: string } | null) => e?.code === "42703" || e?.code === "PGRST200";
 
 /** Runs a read at the newest level the database has, stepping down while a column or link is missing. */
-async function newest<R extends { error: { code?: string } | null }>(run: (level: Level) => PromiseLike<R>, top: Level = 2): Promise<R> {
+async function newest<R extends { error: { code?: string } | null }>(run: (level: Level) => PromiseLike<R>, top: Level = 3): Promise<R> {
   let level = top;
   let res = await run(level);
   while (olderTickets(res.error) && level > 0) res = await run(--level as Level);
@@ -128,6 +131,7 @@ function toSummary(r: TicketRow): TicketSummary {
     pieces: items.reduce((n, i) => n + i.quantity, 0),
     total: items.reduce((n, i) => n + i.quantity * Number(i.unit_price), 0),
     names: [...new Set(items.map((i) => i.product_name))],
+    approved: !!r.shop_order_id,
     team: r.team_name ?? null,
     neededBy: r.needed_by ?? null,
     roster: r.roster ?? null,
@@ -184,26 +188,6 @@ export async function fetchMyTicket(supabase: SupabaseClient, customerId: string
     lines: [...(data.counter_ticket_items ?? [])].sort((a, b) => a.position - b.position).map(toLine),
   };
   return { ticket, error };
-}
-
-/** The tickets waiting to be shown at the counter (open and not expired): one of each kind at most. */
-export async function fetchOpenTickets(supabase: SupabaseClient, customerId: string): Promise<Record<TicketKind, TicketSummary | null>> {
-  // Open tickets haven't made an order yet.
-  const { data } = await newest(
-    (level) =>
-      supabase
-        .from("counter_tickets")
-        .select(select(SUMMARY_ITEMS, level))
-        .eq("customer_id", customerId)
-        .eq("status", "open")
-        .gt("expires_at", new Date().toISOString())
-        .order("created_at", { ascending: false })
-        .limit(10)
-        .returns<TicketRow[]>(),
-    1,
-  );
-  const open = (data ?? []).map(toSummary);
-  return { ready: open.find((t) => t.kind === "ready") ?? null, design: open.find((t) => t.kind === "design") ?? null };
 }
 
 export type TicketReceipt = {

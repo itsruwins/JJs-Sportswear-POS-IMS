@@ -2,7 +2,7 @@
 export const CUSTOMER_HOME = "/shop";
 
 /** Every customer route. Kept free of UI imports, since proxy.ts reads it on every request. */
-export const CUSTOMER_PATHS = ["/shop", "/cart", "/orders", "/design", "/chat", "/account"] as const;
+export const CUSTOMER_PATHS = ["/shop", "/cart", "/checkout", "/orders", "/design", "/chat", "/account"] as const;
 
 /** The customer routes anyone can open. Logging in only comes up at checkout. */
 export const OPEN_PATHS = ["/shop", "/cart"] as const;

@@ -4,40 +4,46 @@ import { LiveRefresh } from "@/features/shared/ui/live-refresh";
 import { ago } from "@/features/admin/orders/components/order-parts";
 import { OrdersList } from "@/features/admin/orders/components/orders-list";
 import { fetchOrders, PRODUCTION_MIGRATION, VIEWS, type OrderView } from "@/features/admin/orders/data";
+import { fetchShopOrders } from "@/features/admin/approvals/data";
+import { SHOP_ORDERS_MIGRATION } from "@/features/shared/orders/model";
 import { ORDER_TABLES } from "@/features/shared/orders/tables";
 import { requireStaff } from "@/features/admin/shell/session";
 
-export const metadata: Metadata = { title: "Custom orders" };
+export const metadata: Metadata = { title: "Orders" };
+
+const LIVE_TABLES = [...ORDER_TABLES, "shop_orders", "counter_tickets"];
 
 const EMPTY: Record<OrderView, string> = {
-  open: "No orders are waiting or in production. New custom orders from customers show up here.",
-  pending: "No new orders to review.",
-  accepted: "No accepted orders waiting to start production.",
+  open: "No orders are waiting or in production. New orders from customers show up here.",
+  pending: "Nothing to approve. Orders customers check out and custom requests show up here.",
+  accepted: "No accepted orders are waiting for payment or production.",
   in_progress: "Nothing is in production right now.",
   ready: "No orders are waiting for pickup.",
   completed: "No completed orders yet.",
   closed: "No declined or cancelled orders.",
-  all: "No custom orders yet.",
+  all: "No orders yet.",
 };
 
-/** Custom orders: what's new, what's in production, and what's ready to hand over. */
+/** Orders: what needs an answer, what's in production, and what's ready to hand over. */
 export default async function OrdersPage({ searchParams }: PageProps<"/admin/orders">) {
   const { supabase, profile } = await requireStaff();
   const raw = (await searchParams).view;
   const view = (VIEWS.some((v) => v.id === raw) ? raw : "open") as OrderView;
-  const { orders, more, counts, migrated, error } = await fetchOrders(supabase, view, "");
+  const [{ orders, more, counts, migrated, error }, shop] = await Promise.all([fetchOrders(supabase, view, ""), fetchShopOrders(supabase, view)]);
   const now = new Date();
-  const ages = Object.fromEntries(orders.map((o) => [o.id, ago(o.created_at, now)]));
-  const countFor = (v: (typeof VIEWS)[number]) => (v.statuses.length ? v.statuses.reduce((s, st) => s + (counts[st] ?? 0), 0) : Object.values(counts).reduce((a, b) => a + b, 0));
+  const ages = Object.fromEntries([...orders.map((o) => [o.id, ago(o.created_at, now)]), ...shop.orders.map((o) => [o.id, ago(o.createdAt, now)])]);
+  const s = shop.counts;
+  const shopCount: Partial<Record<OrderView, number>> = { open: s.pending + s.approved, pending: s.pending, accepted: s.approved, closed: s.closed, all: s.all };
+  const countFor = (v: (typeof VIEWS)[number]) => (shopCount[v.id] ?? 0) + (v.statuses.length ? v.statuses.reduce((s, st) => s + (counts[st] ?? 0), 0) : Object.values(counts).reduce((a, b) => a + b, 0));
 
   return (
     <div className="mx-auto max-w-[80rem] px-4 pt-8 sm:px-6 sm:pt-10 lg:px-10">
-      <LiveRefresh tables={ORDER_TABLES} />
+      <LiveRefresh tables={LIVE_TABLES} />
       <header className="mb-6">
-        <h1 className="voice-display text-[clamp(2.25rem,5vw,3.5rem)]">Custom orders</h1>
+        <h1 className="voice-display text-[clamp(2.25rem,5vw,3.5rem)]">Orders</h1>
         <p className="mt-2 max-w-[60ch] text-[0.9375rem] text-ink-2">
           {profile.role === "owner"
-            ? "Review new orders, set the price, and follow each one through production to pickup."
+            ? "Approve new orders, price custom requests, and follow each one through production to pickup."
             : "Follow each order from new through production to pickup, and record payments for them."}
         </p>
       </header>
@@ -46,6 +52,14 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
         <p role="status" className="auth-alert mb-6 rounded-2xl px-5 py-4 text-[0.9375rem]">
           Production steps and photos need the latest database update ({PRODUCTION_MIGRATION}). Orders still show; their
           progress appears once it’s run.
+        </p>
+      )}
+
+      {(!shop.migrated || shop.error) && (
+        <p role="status" className="auth-alert mb-6 rounded-2xl px-5 py-4 text-[0.9375rem]">
+          {shop.migrated
+            ? "We couldn’t load the orders waiting for approval just now. Refresh the page to try again."
+            : `Approving checked-out orders needs the latest database update (${SHOP_ORDERS_MIGRATION}).`}
         </p>
       )}
 
@@ -79,7 +93,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ord
         </p>
       ) : (
         <>
-          <OrdersList key={view} view={view} orders={orders} ages={ages} emptyNote={EMPTY[view]} />
+          <OrdersList key={view} view={view} orders={orders} shopOrders={shop.orders} ages={ages} emptyNote={EMPTY[view]} />
           {more && (
             <p className="mt-4 text-[0.875rem] text-ink-2">Showing the newest 300 orders here. Search covers these; pick a narrower tab to find older ones.</p>
           )}

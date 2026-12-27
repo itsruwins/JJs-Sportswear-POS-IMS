@@ -2,8 +2,15 @@
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import type { LoadedTicket } from "@/features/admin/pos/actions";
 
-export type SaleTicket = { id: string; code: string; customer: string };
+/** `held`: pieces set aside for the ticket, by variant. This sale can take them on top of the rack. */
+export type SaleTicket = { id: string; code: string; customer: string; held?: Record<string, number> };
 type Line = { variantId: string; qty: number };
+
+export function heldBy(ticket: LoadedTicket) {
+  const held: Record<string, number> = {};
+  for (const l of ticket.lines) if (l.variantId && l.held > 0) held[l.variantId] = (held[l.variantId] ?? 0) + l.held;
+  return held;
+}
 
 /**
  * The sale after a ticket is loaded into it (on top of `base`), at most what's on the rack,

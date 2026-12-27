@@ -1,13 +1,6 @@
 import Link from "next/link";
 import type { StockMove } from "@/features/shared/catalog/catalog";
-
-const LABEL: Record<StockMove["transaction_type"], string> = {
-  restock: "Restock",
-  return: "Return",
-  damage: "Damage",
-  adjustment: "Recount",
-  sale: "Sale",
-};
+import { moveLabel } from "@/features/admin/stock/moves";
 
 const TZ = "Asia/Manila";
 const dayKey = (iso: string) =>
@@ -78,7 +71,7 @@ export function HistoryList({ moves, today, yesterday }: { moves: StockMove[]; t
                     <span className="lg:hidden"> · {whoShort}</span>
                   </span>
                   <p className="col-start-2 min-w-0 text-[0.8125rem] leading-snug text-ink-2 lg:col-start-auto lg:text-[0.875rem]">
-                    <span className="font-semibold text-ink">{LABEL[m.transaction_type]}</span>
+                    <span className="font-semibold text-ink">{moveLabel(m)}</span>
                     {m.reason ? ` · ${m.reason}` : ""}
                   </p>
                   <p className="hidden truncate text-[0.875rem] text-ink-2 lg:block">{who}</p>

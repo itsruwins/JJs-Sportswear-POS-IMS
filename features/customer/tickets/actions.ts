@@ -3,41 +3,23 @@
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { requireCustomer } from "@/features/customer/shell/session";
-import { DESIGN_TICKETS_MIGRATION, ROSTER_MAX, TEAM_NAME_MAX, TICKETS_MIGRATION, type TicketKind } from "@/features/shared/tickets/model";
+import { DESIGN_TICKETS_MIGRATION, ROSTER_MAX, TEAM_NAME_MAX, TICKETS_MIGRATION } from "@/features/shared/tickets/model";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type TicketResult = { ok: true } | { ok: false; message: string };
 
-function explain(error: { code?: string; message?: string; details?: string | null }): { ok: false; message: string } {
+function explain(error: { code?: string; details?: string | null }): { ok: false; message: string } {
   if (error.code === "PGRST202") {
     return { ok: false, message: `Counter tickets need the latest database update (${TICKETS_MIGRATION}). Ask the shop to run it.` };
   }
-  if (error.details === "empty") return { ok: false, message: error.message?.includes("designs") ? "There are no designs in your cart." : "Nothing in your cart is on the rack right now, so there’s nothing to put on a ticket." };
   if (error.details === "needed_by") return { ok: false, message: "That date has already passed. Pick today or later." };
   if (error.details === "kind") return { ok: false, message: "Only design tickets have team details." };
+  if (error.details === "approved") return { ok: false, message: "The shop already approved this order, so it can’t be changed. Message the shop if something is wrong." };
   if (error.details === "closed") return { ok: false, message: "This ticket can’t be changed anymore. Refresh the page to see where it stands." };
   if (error.code === "P0002") return { ok: false, message: "That ticket doesn’t exist anymore." };
   if (error.code === "42501") return { ok: false, message: "Only customer accounts have counter tickets." };
   return { ok: false, message: "We couldn’t do that just now. Check your connection and try again." };
-}
-
-/**
- * Seals one kind of the cart into a ticket, then opens it: the ready-made lines on the rack, or
- * the designs. Ready-made works before the design update too (it was the only kind then).
- */
-export async function createTicket(kind: TicketKind = "ready"): Promise<TicketResult> {
-  const { supabase } = await requireCustomer();
-  if (kind !== "ready" && kind !== "design") return { ok: false, message: "We couldn’t make your ticket just now. Try again." };
-  const { data, error } = await (kind === "design" ? supabase.rpc("create_counter_ticket", { p_kind: "design" }) : supabase.rpc("create_counter_ticket"));
-  if (error || typeof data !== "string") {
-    refresh();
-    if (kind === "design" && error?.code === "PGRST202") {
-      return { ok: false, message: `Design tickets need the latest database update (${DESIGN_TICKETS_MIGRATION}). Ask the shop to run it.` };
-    }
-    return error ? explain(error) : { ok: false, message: "We couldn’t make your ticket just now. Try again." };
-  }
-  redirect(`/orders/tickets/${data}`);
 }
 
 export type TeamDetails = { team: string; neededBy: string; roster: string };

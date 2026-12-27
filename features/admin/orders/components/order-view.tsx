@@ -71,7 +71,7 @@ export function OrderView({
     <div className="mx-auto max-w-[80rem] px-4 pt-8 sm:px-6 sm:pt-10 lg:px-10">
       <Link href={backView === "open" ? "/admin/orders" : `/admin/orders?view=${backView}`} className="press inline-flex items-center gap-1.5 py-1 text-[0.9375rem] font-semibold text-ink hover:underline">
         <ArrowLeft aria-hidden="true" className="size-4" />
-        Custom orders
+        Orders
         {backView !== "open" && <span className="font-normal text-ink-2">· {VIEWS.find((v) => v.id === backView)?.label}</span>}
       </Link>
 

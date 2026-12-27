@@ -25,7 +25,7 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
 export type OrderView = "open" | "pending" | "accepted" | "in_progress" | "ready" | "completed" | "closed" | "all";
 export const VIEWS: { id: OrderView; label: string; statuses: OrderStatus[] }[] = [
   { id: "open", label: "Open", statuses: ["pending", "accepted", "in_progress", "ready"] },
-  { id: "pending", label: "New", statuses: ["pending"] },
+  { id: "pending", label: "To approve", statuses: ["pending"] },
   { id: "accepted", label: "Accepted", statuses: ["accepted"] },
   { id: "in_progress", label: "In production", statuses: ["in_progress"] },
   { id: "ready", label: "Ready", statuses: ["ready"] },

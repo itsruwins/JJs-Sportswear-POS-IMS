@@ -4,7 +4,8 @@ import { useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { formatPeso } from "@/features/shared/catalog/catalog";
-import { downPaymentOf, type TicketKind } from "@/features/shared/tickets/model";
+import type { ShopOrderKind } from "@/features/shared/orders/model";
+import { downPaymentOf } from "@/features/shared/tickets/model";
 import { PageHeader, pageShell } from "@/features/customer/shell/components/page-parts";
 import { setCartQuantity } from "@/features/customer/cart/actions";
 import {
@@ -17,14 +18,11 @@ import {
   piecesLabel,
   type CartLine,
 } from "@/features/customer/cart/model";
-import type { TicketSummary } from "@/features/customer/tickets/data";
-import { GetTicketButton } from "@/features/customer/tickets/components/ticket-parts";
 import { CheckoutButton } from "./checkout-button";
 import { CartRow, DesignCard, SectionTitle, ShopDetails } from "./cart-parts";
 
 import { Status } from '../utils/status-cart'
 import {EmptyCart} from '../utils/empty-cart'
-import {OpenTicketRow} from '../utils/open-ticket-row'
 
 type Change = { line: CartLine; quantity: number };
 
@@ -34,13 +32,10 @@ type Removed = { lines: CartLine[]; label: string };
 export function CartView({
   lines,
   problem,
-  openTickets,
   guest = false,
 }: {
   lines: CartLine[];
   problem: "missing" | "error" | null;
-  /** Tickets already waiting for the counter, one of each kind at most: a new one takes its items in. */
-  openTickets: Record<TicketKind, TicketSummary | null>;
   /** Not logged in: the cart lives on this device, and checking out asks for an account. */
   guest?: boolean;
 }) {
@@ -95,15 +90,8 @@ export function CartView({
     <div className={pageShell}>
       <PageHeader
         title="Your cart"
-        sub="What you plan to get at the shop. Ready-made pieces aren’t set aside, so stock can change; designs are made after you order at the counter."
+        sub="Check out to send your order to the shop. Nothing is set aside until the shop approves it."
       />
-
-      {!problem && (openTickets.ready || openTickets.design) && (
-        <div className="mb-8 flex max-w-[46rem] flex-col gap-2.5">
-          {openTickets.ready && <OpenTicketRow ticket={openTickets.ready} taken={ready.length > 0} />}
-          {openTickets.design && <OpenTicketRow ticket={openTickets.design} taken={runs.length > 0} />}
-        </div>
-      )}
 
       {problem ? (
         <p role="alert" className="auth-alert max-w-[46rem] rounded-2xl px-5 py-4 text-[0.9375rem]">
@@ -176,7 +164,7 @@ export function CartView({
 
           <aside className="flex min-w-0 flex-col gap-12">
             <section aria-labelledby="cart-total-title">
-              <SectionTitle id="cart-total-title">Estimated total</SectionTitle>
+              <SectionTitle id="cart-total-title">Your total</SectionTitle>
 
               {ready.length > 0 && (
                 <div>
@@ -191,15 +179,10 @@ export function CartView({
                       <dd className="voice-board tabular text-[1.75rem] leading-none text-ink">{formatPeso(total)}</dd>
                     </div>
                   </dl>
-                  <p className="mt-2 max-w-[38ch] text-[0.875rem] leading-relaxed text-ink-2">
-                    The counter charges the day’s price. Sold-out pieces aren’t counted.
-                  </p>
+                  {needsLook > 0 && <p className="mt-2 max-w-[38ch] text-[0.875rem] leading-relaxed text-ink-2">Sold-out pieces aren’t counted. They stay in your cart.</p>}
                   {!guest && (
                     <div className="mt-6">
-                      <GetTicketButton kind="ready" disabled={pieces === 0} folds={openTickets.ready?.code ?? null} tone={both ? "ink" : "action"} />
-                      {pieces > 0 && needsLook > 0 && (
-                        <p className="mt-2 text-[0.875rem] leading-relaxed text-ink-2">Sold-out items stay in your cart.</p>
-                      )}
+                      <CheckoutLink kind="ready" both={both} disabled={pieces === 0} />
                     </div>
                   )}
                 </div>
@@ -223,17 +206,17 @@ export function CartView({
                     </div>
                   </dl>
                   <p className="mt-2 max-w-[38ch] text-[0.875rem] leading-relaxed text-ink-2">
-                    Made after you order at the counter: at least half then, the rest at pickup. The counter charges the day’s price.
+                    You pay at least half once the shop approves your order, and the rest at pickup.
                   </p>
                   {!guest && (
                     <div className="mt-6">
-                      <GetTicketButton kind="design" disabled={designs.pieces === 0} folds={openTickets.design?.code ?? null} tone={both ? "ink" : "action"} />
+                      <CheckoutLink kind="design" both={both} disabled={designs.pieces === 0} />
                     </div>
                   )}
                 </div>
               )}
 
-              {/* One way on for a visitor, whatever's in the cart: the tickets come after logging in. */}
+              {/* One way on for a visitor, whatever's in the cart: checking out comes after logging in. */}
               {guest && (
                 <div className="mt-6">
                   <CheckoutButton disabled={pieces + designs.pieces === 0} />
@@ -249,5 +232,21 @@ export function CartView({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * On to checkout with one part of the cart. Orange when it's the only one; ink when ready-made
+ * and designs each have theirs, since the shop answers them separately.
+ */
+function CheckoutLink({ kind, both, disabled }: { kind: ShopOrderKind; both: boolean; disabled: boolean }) {
+  const shape = "inline-flex h-14 w-full items-center justify-center gap-2 rounded-full px-6 text-[1rem] font-semibold";
+  const text = both ? (kind === "design" ? "Check out designs" : "Check out ready-made") : "Check out";
+  if (disabled) return <p className="text-[0.9375rem] font-semibold text-ink">Nothing here can be ordered right now.</p>;
+  return (
+    <Link href={`/checkout?for=${kind}`} className={`press ${shape} ${both ? "bg-ink text-ground hover:opacity-90" : "bg-action text-action-ink hover:bg-action-deep"}`}>
+      {text}
+      <ArrowRight aria-hidden="true" className="size-[1.125rem]" />
+    </Link>
   );
 }

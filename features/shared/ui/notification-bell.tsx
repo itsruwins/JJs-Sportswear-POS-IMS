@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, CheckCheck, ClipboardList, MessageCircle, Ticket, TriangleAlert, Wallet, X, type LucideIcon } from "lucide-react";
+import { Bell, CheckCheck, ClipboardList, MessageCircle, ShoppingBag, Ticket, TriangleAlert, Wallet, X, type LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { usePopoverOpen } from "./use-popover-open";
 
@@ -23,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
   payment: Wallet,
   chat: MessageCircle,
   ticket: Ticket,
+  shop_order: ShoppingBag,
 };
 
 /** Where each kind of notification opens. Low stock goes through its product (looked up on tap). */
@@ -31,6 +32,7 @@ const DIRECT: Record<string, (ref: string) => string> = {
   order_status: (ref) => `/admin/orders/${ref}`,
   payment: (ref) => `/admin/payments/${ref}`,
   chat: (ref) => `/admin/chat/${ref}`,
+  shop_order: (ref) => `/admin/orders/shop/${ref}`,
 };
 const ACTION: Record<string, string> = {
   low_stock: "View product",
@@ -38,6 +40,7 @@ const ACTION: Record<string, string> = {
   order_status: "Open order",
   payment: "Check payment",
   chat: "Reply",
+  shop_order: "Open order",
 };
 const opens = (n: Notification) => !!n.reference_id && (n.type === "low_stock" || Object.hasOwn(DIRECT, n.type));
 
@@ -52,6 +55,7 @@ const CUSTOMER_ACTION: Record<string, string> = {
   custom_order: "View order",
   payment: "View payment",
   ticket: "View ticket",
+  shop_order: "View order",
 };
 const isRefund = (n: Notification) => n.type === "custom_order" && /refund/i.test(n.title);
 const customerOpens = (n: Notification) => !!n.reference_id && Object.hasOwn(CUSTOMER_ACTION, n.type);
@@ -175,6 +179,8 @@ export function NotificationBell({ userId, variant = "admin" }: { userId: string
         if (data?.order_id) href = `/orders/${data.order_id}#payments`;
       } else if (n.type === "order_status" || n.type === "custom_order") {
         href = `/orders/${n.reference_id}${isRefund(n) ? "#payments" : ""}`;
+      } else if (n.type === "shop_order") {
+        href = `/orders/shop/${n.reference_id}`;
       } else if (n.type === "ticket") {
         const { data } = await createClient().from("counter_tickets").select("code").eq("id", n.reference_id).maybeSingle<{ code: string }>();
         if (data?.code) href = `/orders/tickets/${data.code}`;
@@ -250,7 +256,7 @@ export function NotificationBell({ userId, variant = "admin" }: { userId: string
           ) : items.length === 0 ? (
             <p className="px-3 py-6 text-[0.875rem] leading-relaxed text-ink-2">
               {customer
-                ? "No notifications yet. When the shop accepts an order, checks a payment, or has your order ready, it shows up here."
+                ? "No notifications yet. When the shop answers an order, checks a payment, or has your order ready, it shows up here."
                 : "No notifications yet. Low stock, new orders, payments to check, and customer messages show up here."}
             </p>
           ) : (

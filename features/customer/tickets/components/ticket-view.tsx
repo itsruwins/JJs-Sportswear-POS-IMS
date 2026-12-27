@@ -16,10 +16,16 @@ function lead(t: Ticket, state: TicketState, order: TicketOrder | null) {
   const design = t.kind === "design";
   switch (state) {
     case "ready":
+      if (t.approved) {
+        return `The shop approved your order. Show this code at the counter and pay at least ${formatPeso(downPaymentOf(t.total))} by ${ticketTime(t.expiresAt)}. ${
+          design ? "Your order is made after that, and the rest is paid at pickup." : "Your items are set aside until then."
+        }`;
+      }
       return design
         ? `Show it at the counter by ${ticketTime(t.expiresAt)}. Staff scan the code, check your sizes and team details with you, and you pay at least half down. The rest is paid at pickup.`
         : `Show it at the counter by ${ticketTime(t.expiresAt)}. Staff scan the code, pull your sizes, and you pay there.`;
     case "expired":
+      if (t.approved) return `The time to pay ran out on ${ticketTime(t.expiresAt)}. Put its ${design ? "designs" : "items"} back in your cart to order again.`;
       return `It ran out on ${ticketTime(t.expiresAt)}. Put its ${design ? "designs" : "items"} back in your cart to make a new one.`;
     case "cancelled":
       return `You cancelled it${t.closedAt ? ` on ${ticketTime(t.closedAt)}` : ""}. Its items went back to your cart.`;
@@ -149,6 +155,8 @@ export function TicketView({
   const design = t.kind === "design";
   // Once ordered, the details are the order's: staff checked (and may have changed) them at the counter.
   const details = ordered ? { team: ordered.team, neededBy: ordered.neededBy, roster: ordered.notes } : { team: t.team, neededBy: t.neededBy, roster: t.roster };
+  // An approved order's details are what the shop approved.
+  const editable = live && !t.approved;
   const hasDetails = !!(details.team || details.neededBy || details.roster);
 
   return (
@@ -177,7 +185,7 @@ export function TicketView({
                   <FlipText text={t.code} label={`Ticket code ${t.code.split("").join(" ")}`} className="text-[clamp(2.5rem,11vw,4rem)]" />
                 </div>
                 <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[0.9375rem]">
-                  <dt className="text-board-ink-2">{live ? "Good until" : state === "expired" ? "Ran out" : "Made"}</dt>
+                  <dt className="text-board-ink-2">{live ? (t.approved ? "Pay by" : "Good until") : state === "expired" ? "Ran out" : "Made"}</dt>
                   <dd className="tabular">{ticketTime(live || state === "expired" ? t.expiresAt : t.createdAt)}</dd>
                   <dt className="text-board-ink-2">Holds</dt>
                   <dd className="tabular">{piecesLabel(t.pieces)}</dd>
@@ -218,7 +226,7 @@ export function TicketView({
               <DesignRuns
                 runs={runsOf(t.lines).map((r) => ({
                   ...r,
-                  note: live && r.lines.some((l) => l.stockNow === null) ? "The shop took this design off. Staff will talk it through at the counter." : null,
+                  note: live && !t.approved && r.lines.some((l) => l.stockNow === null) ? "The shop took this design off. Staff will talk it through at the counter." : null,
                 }))}
               />
             </section>
@@ -229,7 +237,8 @@ export function TicketView({
               </SectionTitle>
               <ul>
                 {t.lines.map((l) => {
-                  const note = live ? stockNote(l) : null;
+                  // An approved order's pieces are set aside, already off the count.
+                  const note = live && !t.approved ? stockNote(l) : null;
                   return (
                     <li key={l.position} className="flex items-start justify-between gap-4 border-b border-line py-3.5">
                       <div className="min-w-0">
@@ -247,12 +256,12 @@ export function TicketView({
             </section>
           )}
 
-          {design && (live || hasDetails) && (
+          {design && (editable || hasDetails) && (
             <section aria-labelledby="ticket-team-title">
-              <SectionTitle id="ticket-team-title" aside={live ? <span className="text-[0.875rem] text-ink-2">Optional</span> : undefined}>
+              <SectionTitle id="ticket-team-title" aside={editable ? <span className="text-[0.875rem] text-ink-2">Optional</span> : undefined}>
                 Team details
               </SectionTitle>
-              {live ? (
+              {editable ? (
                 <>
                   <p className="mt-3 max-w-[56ch] text-[0.9375rem] leading-relaxed text-ink-2">
                     Fill in what you know now and staff check it with you at the counter. You can change it until then.
@@ -294,13 +303,13 @@ export function TicketView({
             <TicketOrderMoney order={ordered} />
           ) : (
           <section aria-labelledby="ticket-total-title">
-            <SectionTitle id="ticket-total-title">{paid ? "You paid" : state === "paid" || state === "ordered" ? "Ticket total" : "Estimated total"}</SectionTitle>
+            <SectionTitle id="ticket-total-title">{paid ? "You paid" : state === "paid" || state === "ordered" ? "Ticket total" : t.approved ? "Your total" : "Estimated total"}</SectionTitle>
             <dl className="mt-1 text-[0.9375rem]">
               <div className="flex items-baseline justify-between gap-3 py-2.5">
                 <dt className="font-semibold text-ink">Total</dt>
                 <dd className="voice-board tabular text-[1.75rem] leading-none text-ink">{formatPeso(paid ? paid.total : t.total)}</dd>
               </div>
-              {design && (
+              {(design || (t.approved && state !== "paid")) && (
                 <div className="flex items-baseline justify-between gap-3 border-t border-line py-2.5">
                   <dt className="text-ink-2">At least half down</dt>
                   <dd className="tabular font-semibold text-ink">{formatPeso(downPaymentOf(t.total))}</dd>
@@ -314,11 +323,13 @@ export function TicketView({
                   ? "At the prices when the ticket was made. Your receipt has what you paid."
                   : state === "ordered"
                     ? "At the prices when the ticket was made. The counter took the order at the day’s price."
+                  : t.approved
+                    ? "At the prices when you checked out. The rest is paid at pickup."
                   : design
                     ? `At the prices on ${ticketTime(t.createdAt)}. The counter charges the day’s price: at least half when you order, the rest at pickup.`
                     : `At the prices on ${ticketTime(t.createdAt)}. The counter charges the day’s price.`}
             </p>
-            {(live || state === "expired") && (
+            {(editable || state === "expired") && (
               <div className="mt-6">
                 <TicketActions ticketId={t.id} code={t.code} expired={state === "expired"} />
               </div>

@@ -7,30 +7,36 @@ import { pageShell } from "@/features/customer/shell/components/page-parts";
 import { ticketState } from "@/features/shared/tickets/model";
 import type { TicketSummary } from "@/features/customer/tickets/data";
 import { TicketRow } from "@/features/customer/tickets/components/ticket-parts";
+import type { MyShopOrder } from "@/features/customer/checkout/data";
+import { ShopOrderRow } from "@/features/customer/checkout/components/checkout-parts";
 import { dayDate, shortDate, StageStrip, StatusPill } from "./order-parts";
 
 const newRequestButton =
   "press inline-flex h-12 items-center justify-center gap-2 rounded-full bg-action px-6 text-[0.9375rem] font-semibold text-action-ink hover:bg-action-deep";
 
 /**
- * The Orders tab: a counter ticket waiting to be shown leads, then custom orders in
- * progress, then everything closed (orders and tickets together), newest first.
+ * The Orders tab: a counter ticket waiting to be shown leads, then orders the shop hasn't
+ * answered, then custom orders in progress, then everything closed (orders and tickets together), newest first.
  */
 export function OrdersListView({
   orders,
   tickets,
+  shopOrders,
   now,
   error,
   migrated,
 }: {
   orders: MyOrderSummary[];
   tickets: TicketSummary[];
+  /** Checked out, without a ticket: waiting for the shop, or not going ahead. */
+  shopOrders: MyShopOrder[];
   /** The visit's clock, for which tickets have run out. */
   now: number;
   error: boolean;
   migrated: boolean;
 }) {
   const ready = tickets.filter((t) => ticketState(t, now) === "ready");
+  const waiting = shopOrders.filter((o) => o.status === "pending");
   // A design ticket taken at the counter is followed through its order: in progress until it's picked up or stopped.
   const ordering = (t: TicketSummary) => ticketState(t, now) === "ordered" && !!t.order && !CLOSED.has(t.order.status);
   const newestFirst = (a: { at: string }, b: { at: string }) => new Date(b.at).getTime() - new Date(a.at).getTime();
@@ -43,6 +49,7 @@ export function OrdersListView({
     ...tickets
       .filter((t) => ticketState(t, now) !== "ready" && !ordering(t))
       .map((t) => ({ at: t.createdAt, key: t.id, row: <TicketRow key={t.id} ticket={t} now={now} /> })),
+    ...shopOrders.filter((o) => o.status !== "pending").map((o) => ({ at: o.createdAt, key: o.id, row: <ShopOrderRow key={o.id} order={o} /> })),
   ].sort(newestFirst);
 
   return (
@@ -51,7 +58,7 @@ export function OrdersListView({
         <div>
           <h1 className="voice-display text-[clamp(2.25rem,5vw,3.5rem)]">Orders</h1>
           <p className="mt-3 max-w-[48ch] text-[1.0625rem] leading-relaxed text-ink-2">
-            Counter tickets for the shop and custom kits you’ve asked it to make, and where each one is.
+            What you’ve ordered, your tickets for the counter, and where each one is.
           </p>
         </div>
         {orders.length > 0 && (
@@ -80,6 +87,17 @@ export function OrdersListView({
               <ul className="divide-y divide-line border-y border-line">
                 {ready.map((t) => (
                   <TicketRow key={t.id} ticket={t} now={now} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {waiting.length > 0 && (
+            <section aria-label="Waiting for approval">
+              <h2 className="voice-display mb-1 text-[1.5rem]">Waiting for approval</h2>
+              <ul className="divide-y divide-line border-y border-line">
+                {waiting.map((o) => (
+                  <ShopOrderRow key={o.id} order={o} />
                 ))}
               </ul>
             </section>

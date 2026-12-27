@@ -62,7 +62,7 @@ export function CartRow({ line: l, onQuantity }: { line: CartLine; onQuantity: (
           </p>
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-3">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           {item && state !== "sold_out" ? (
             <Stepper key={l.quantity} label={full} quantity={l.quantity} max={Math.min(item.stock, MAX_PER_LINE)} onQuantity={onQuantity} />
           ) : (

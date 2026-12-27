@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Minus, Plus, ScanLine, Search, Ticket as TicketIcon, Trash2, X } from "lucide-react";
 import { createSale, loadTicket, type LineProblem, type LoadedTicket, type PaymentPart } from "@/features/admin/pos/actions";
-import { mergeTicket, type SaleTicket } from "@/features/admin/pos/ticket";
+import { heldBy, mergeTicket, type SaleTicket } from "@/features/admin/pos/ticket";
 import { normalizeTicketCode } from "@/features/shared/tickets/model";
 import { ProductThumb } from "@/features/admin/products/components/product-parts";
 import { FlipText } from "@/features/shared/ui/flip-text";
@@ -58,7 +58,7 @@ function matches(p: PosProduct, tokens: string[]) {
 
 /** The counter screen: search and pick on the left, the sale on the right (a second step on phones). */
 export function PosScreen({
-  products,
+  products: rack,
   providers,
   reader,
   isOwner,
@@ -155,6 +155,13 @@ export function PosScreen({
     const t = window.setTimeout(() => setFlash(null), 700);
     return () => window.clearTimeout(t);
   }, [flash]);
+
+  // What this sale can take: the rack, plus the pieces already set aside for its ticket.
+  const held = ticket?.held;
+  const products = useMemo(
+    () => (held ? rack.map((p) => ({ ...p, variants: p.variants.map((v) => (held[v.id] ? { ...v, stock: v.stock + held[v.id] } : v)) })) : rack),
+    [rack, held],
+  );
 
   const index = useMemo(() => {
     const m = new Map<string, { product: PosProduct; variant: PosVariant }>();
@@ -277,9 +284,11 @@ export function PosScreen({
   // Put a looked-up ticket's lines into the sale, at most what's on the rack.
   const applyTicket = (t: LoadedTicket, mode: "replace" | "add") => {
     setPending(null);
+    // The new ticket's own pieces count, and the old one's no longer do.
+    const set = heldBy(t);
     const { cart: next, notes, added } = mergeTicket(mode === "replace" ? [] : cart, t, (id) => {
       const v = index.get(id)?.variant;
-      return v ? { stock: v.stock, price: v.price } : null;
+      return v ? { stock: v.stock - (held?.[id] ?? 0) + (set[id] ?? 0), price: v.price } : null;
     });
     if (added === 0) {
       setTicketMsg(`Nothing on ${t.code} is on the rack right now. ${notes.join(" ")}`);
@@ -289,7 +298,7 @@ export function PosScreen({
     setRefused({});
     setError(null);
     setTicketMsg(null);
-    setTicket({ id: t.id, code: t.code, customer: t.customer });
+    setTicket({ id: t.id, code: t.code, customer: t.customer, held: set });
     setTicketNotes(notes);
     setQuery("");
     setOpen(null);

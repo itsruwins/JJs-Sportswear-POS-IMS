@@ -1,5 +1,6 @@
-// Counter tickets: a customer's cart sealed into a short code to show at the counter.
-// Shared because the customer makes them and the POS loads them (T3). No database here.
+// Counter tickets: a short code to show at the counter, made when the owner approves an order.
+// (Tickets from before order approval were made straight from the cart and last 3 days.)
+// Shared because customers show them and the POS loads them. No database here.
 
 export const TICKETS_MIGRATION = "supabase/migrations/20261024000000_counter_tickets.sql";
 /** Designs in the cart, design tickets, and their team details arrive with this update. */
@@ -10,15 +11,12 @@ export const TICKET_ORDERS_MIGRATION = "supabase/migrations/20261028000000_desig
 /** A ticket holds one kind: ready-made items (charged as a sale) or designs (taken as an order). */
 export type TicketKind = "ready" | "design";
 
-/** The least a design order takes down at the counter: half the total, rounded up to the peso. */
+/** The least an order takes before it goes ahead: half the total, rounded up to the peso. */
 export const downPaymentOf = (total: number) => Math.ceil(total / 2);
 
 /** Team details a customer can put on a design ticket, as the database limits them. */
 export const TEAM_NAME_MAX = 80;
 export const ROSTER_MAX = 1500;
-
-/** How long a ticket stays good, as the database sets it. */
-export const TICKET_DAYS = 3;
 
 /** JJ- and 5 of 31 characters: no 0/O or 1/I/L, so a code read aloud or typed can't be mistaken. */
 export const TICKET_CODE = /^JJ-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/;

@@ -1,13 +1,6 @@
 import Link from "next/link";
 import type { StockMove } from "@/features/shared/catalog/catalog";
-
-const LABEL: Record<StockMove["transaction_type"], string> = {
-  restock: "Restock",
-  return: "Return",
-  damage: "Damage",
-  adjustment: "Recount",
-  sale: "Sale",
-};
+import { moveLabel } from "@/features/admin/stock/moves";
 
 const time = new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 
@@ -45,7 +38,7 @@ export function RecentMoves({ moves, withProduct = true }: { moves: StockMove[];
                 </span>
               </p>
               <p className="mt-0.5 text-[0.8125rem] leading-snug text-ink-2">
-                {LABEL[m.transaction_type]}
+                {moveLabel(m)}
                 {m.reason ? ` · ${m.reason}` : ""} ·{" "}
                 <span className="tabular whitespace-nowrap">
                   {m.previous_stock} → {m.new_stock}
