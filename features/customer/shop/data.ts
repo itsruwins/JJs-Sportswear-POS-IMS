@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchCatalog, sortColors, sortSizes, unique, type CatalogProduct } from "@/features/shared/catalog/catalog";
+import { fetchCatalog, fetchProducts, sortColors, sortSizes, unique, type CatalogProduct } from "@/features/shared/catalog/catalog";
 import { JERSEY_STYLES } from "@/features/shared/catalog/styles";
-import type { ShopProduct } from "./model";
+import { available, frontPhoto, type ShopProduct } from "./model";
 
 // The customer shop reads the same catalog as the admin; RLS already hides archived
 // products and hidden sizes from customers, and the filters here repeat that for safety.
@@ -44,6 +44,7 @@ function toShop(p: CatalogProduct): ShopProduct {
     featured: p.tags.some((t) => t.toLowerCase() === "featured"),
     image: p.image,
     images: p.images,
+    front: frontPhoto(p.images),
     madeToOrder: p.made_to_order,
     designNumber: number ? Number(number) : null,
     createdAt: p.created_at,
@@ -54,4 +55,20 @@ function toShop(p: CatalogProduct): ShopProduct {
 export async function fetchShop(supabase: SupabaseClient) {
   const { products, error } = await fetchCatalog(supabase);
   return { products: products.filter((p) => p.is_active).map(toShop), error };
+}
+
+/**
+ * Some products by id, in the order asked, with anything the owner tagged "featured" ahead of
+ * them. Products that are archived or sold out drop out, so the caller asks for spares.
+ */
+export async function fetchPicks(supabase: SupabaseClient, ids: string[]) {
+  const { data } = await supabase.from("product_tags").select("product_id").ilike("tag", "featured").returns<{ product_id: string }[]>();
+  const order = [...new Set([...(data ?? []).map((t) => t.product_id), ...ids])];
+  const { products, error } = await fetchProducts(supabase, order);
+  const picks = products
+    .filter((p) => p.is_active)
+    .map(toShop)
+    .filter(available)
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  return { products: picks, error };
 }

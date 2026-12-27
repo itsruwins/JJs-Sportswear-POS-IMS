@@ -10,13 +10,13 @@ web
 
 Primary: customers of J&J Crafts & Sportswear, a custom-printing and sportswear shop in Legazpi City, Albay. They are mostly teams, schools, and organizations ordering custom jerseys and uniforms, plus walk-in buyers of ready-made apparel. They browse on their phones and want to know whether a design or size is available without messaging the shop or visiting in person.
 
-Secondary: the shop's owner and staff, who use the same system for point-of-sale, inventory, custom-order handling, payment verification, and reports. On the landing page they are addressed in a section further down and reach their tools through the shared login.
+Secondary: the shop's owner and staff, who use the same system for point-of-sale, inventory, custom-order handling, payment verification, and reports. On the landing page they only have a small Staff log in link in the footer.
 
 ## Product Purpose
 
 An integrated point-of-sale and inventory management system for J&J Crafts & Sportswear (capstone project, CCDI Legazpi, 2026). It replaces manual logbook order tracking and manual stock checks. Customers browse products with real-time size, color, and stock availability; request custom orders (optionally starting from an AI-generated design); pay a down payment and balance via GCash or cash; follow their order's status; and chat with staff. Staff run sales at the counter, manage products and variants, get low-stock alerts, verify payments, and see sales and inventory reports.
 
-Success for the landing page: a visitor creates an account.
+Success for the landing page: a visitor opens a product. Anyone can browse the shop and fill a cart; an account is only asked for at checkout (or to message the shop, use the AI studio, or start a custom order), and the cart moves into the account at login.
 
 ## Positioning
 
@@ -47,7 +47,7 @@ Design it. Track it. Wear it. One place covers the whole journey of a custom tea
 
 ## Evidence on Hand
 
-- No product photography, testimonials, customer logos, or press yet. Imagery uses placeholders or authored illustrations, marked for replacement.
+- The shop's 77 jersey designs have real photos and prices (six views each) in the live catalog. No testimonials, customer logos, or press yet. Imagery uses placeholders or authored illustrations, marked for replacement.
 - No real shop details yet (address, hours, phone, Facebook page). Use clearly marked placeholders for Legazpi City, Albay.
 - Do not invent prices, order volumes, customer counts, ratings, or testimonials.
 

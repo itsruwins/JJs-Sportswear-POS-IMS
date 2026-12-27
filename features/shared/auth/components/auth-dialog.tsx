@@ -20,10 +20,13 @@ import { checkName, type NameErrors } from "@/features/shared/names/validation";
 
 export type AuthMode = "signup" | "login";
 
+/** What someone was about to do when the sheet came up. */
+export type AuthReason = "checkout" | "custom-order" | "studio" | "chat";
+
 type AuthDialogProps = {
   open: boolean;
   mode: AuthMode;
-  prefill: string;
+  reason?: AuthReason;
   nonce: number;
   username: string | null;
   isStaff: boolean;
@@ -43,7 +46,7 @@ function rubberband(overshoot: number, dimension: number, constant = 0.55) {
   return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
 }
 
-export function AuthDialog({ open, mode, prefill, nonce, username, isStaff, onSignedIn, onSignOut, onClose }: AuthDialogProps) {
+export function AuthDialog({ open, mode, reason, nonce, username, isStaff, onSignedIn, onSignOut, onClose }: AuthDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOnBackdrop = useRef(false);
   const titleId = useId();
@@ -132,7 +135,7 @@ export function AuthDialog({ open, mode, prefill, nonce, username, isStaff, onSi
         <AuthPanel
           key={nonce}
           initialMode={mode}
-          prefill={prefill}
+          reason={reason}
           titleId={titleId}
           signedInAs={username}
           isStaff={isStaff}
@@ -147,7 +150,7 @@ export function AuthDialog({ open, mode, prefill, nonce, username, isStaff, onSi
 
 type PanelProps = {
   initialMode: AuthMode;
-  prefill: string;
+  reason?: AuthReason;
   titleId: string;
   signedInAs: string | null;
   isStaff: boolean;
@@ -173,12 +176,32 @@ const COPY = {
   },
 } as const;
 
-function AuthPanel({ initialMode, prefill, titleId, signedInAs, isStaff, onSignedIn, onSignOut, onDone }: PanelProps) {
+/** The sheet's heading when something needs an account: what it's for, and what happens next. */
+const REASONS: Record<AuthReason, { title: Record<AuthMode, string>; sub: string }> = {
+  checkout: {
+    title: { login: "Log in to place your order.", signup: "Create an account to order." },
+    sub: "Your cart comes with you. The account is how the shop knows whose order it is, and where you follow it.",
+  },
+  "custom-order": {
+    title: { login: "Log in to start your order.", signup: "Create an account to order." },
+    sub: "Your request, its price, and every update from the shop are kept in your account.",
+  },
+  studio: {
+    title: { login: "Log in to start designing.", signup: "Create an account to design." },
+    sub: "You get three designs a day, saved to your account so you can order one later.",
+  },
+  chat: {
+    title: { login: "Log in to message the shop.", signup: "Create an account to ask." },
+    sub: "The shop’s reply waits in your account, so you can read it whenever you’re back.",
+  },
+};
+
+function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSignedIn, onSignOut, onDone }: PanelProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [view, setView] = useState<"form" | "done">(signedInAs ? "done" : "form");
   const [who, setWho] = useState(signedInAs ?? "");
 
-  const [username, setUsername] = useState(prefill);
+  const [username, setUsername] = useState("");
   const [name, setName] = useState<NameParts>(blankName);
   const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
@@ -189,8 +212,7 @@ function AuthPanel({ initialMode, prefill, titleId, signedInAs, isStaff, onSigne
   const [pending, setPending] = useState(false);
 
   const ids = { username: useId(), password: useId(), phone: useId(), email: useId(), form: useId() };
-  const prefillValid = USERNAME_PATTERN.test(prefill);
-  const copy = COPY[mode];
+  const copy = { ...COPY[mode], ...(reason ? { title: REASONS[reason].title[mode], sub: REASONS[reason].sub } : null) };
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -346,7 +368,7 @@ function AuthPanel({ initialMode, prefill, titleId, signedInAs, isStaff, onSigne
             </span>
             <input
               id={ids.username}
-              data-autofocus={!(mode === "signup" && prefillValid) || undefined}
+              data-autofocus
               value={username}
               onChange={(e) => setUsername(e.target.value.trim())}
               autoComplete="username"
@@ -371,7 +393,6 @@ function AuthPanel({ initialMode, prefill, titleId, signedInAs, isStaff, onSigne
               if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
             }}
             examples
-            autoFocus={prefillValid}
             errorDot
           />
         )}

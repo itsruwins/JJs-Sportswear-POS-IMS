@@ -228,7 +228,7 @@ A charcoal instrument on warm paper, with the logo's orange for the brand and th
 - **Accent Orange** (`accent`): orange as type or stroke on ground (the "Wear it." accent, the order-band rule and stage dots, success checks), the sales chart's columns, and every focus ring (`--focus`). 4.6:1 on light ground; dark mode lifts it to a lighter step (`accent-dark`, 7.3:1).
 
 ### Board
-- **Charcoal** (`board`): the painted board. Scoreboard panel, the drenched staff section, size rails, garment tiles, the owner's role chip and avatar. Dark mode lifts it a step above the ground (`board-dark`) so it still reads as a raised panel.
+- **Charcoal** (`board`): the painted board. Scoreboard panel, size rails, garment tiles, the owner's role chip and avatar. Dark mode lifts it a step above the ground (`board-dark`) so it still reads as a raised panel.
 - **Board Well** (`board-deep`): recessed surfaces cut into the board (status window, control strip, input on board), sold-out slots on a rail, and the hover state of charcoal buttons.
 - **Board Edge** (`board-edge`): the unlit lamp; the darkest paint.
 - **Board Rule** (`board-line`): ruled lines between bands on the board (period strip, box-score rows) and the rim of an unlit lamp.
@@ -280,9 +280,9 @@ A charcoal instrument on warm paper, with the logo's orange for the brand and th
 
 ## Layout
 
-A single shell: content max 80rem, gutters 16px / 24px / 40px at base / sm / lg. Sections stack as full-width bands separated by a 1px rule or a ground change (`ground-2` band, or a full `board` drench for the staff section), with vertical rhythm of 80px (112px at lg) and a roomier close (96px / 128px). One instrument per viewport: the scoreboard owns the hero, and each later band holds one primary object (ruled order band, prompt-plus-jersey stage, stock standings table, box-score table).
+A single shell: content max 80rem, gutters 16px / 24px / 40px at base / sm / lg. Sections stack as full-width bands separated by a 1px rule or a ground change (`ground-2` band), with vertical rhythm of 80px (112px at lg) and a roomier close (96px / 128px). One instrument per viewport: the scoreboard owns the hero, and each later band holds one primary object (ruled order band, prompt-plus-jersey stage, stock standings table, box-score table).
 
-Headline and intro sit side by side on large screens (two columns aligned to the bottom edge) and stack on phones. The scoreboard's three-column readout (Home, Status, Size run) collapses to Status first on mobile. The order band is a horizontal ruled timeline at md and a vertical rule on phones. Tables (stock standings, box score) are real tables that restack into rows on small screens. Fixed-cell padding (`length`) on flip text keeps boards from reflowing when values change.
+The landing hero sets the headline and two buttons beside one large product photo, stacked on phones. Product grids run two across on phones and four on wide screens. The order board's three-column readout (Team, Status, Size run) collapses to Status first on mobile, and flips only when a step is tapped. Tables are real tables that restack into rows on small screens. Fixed-cell padding (`length`) on flip text keeps boards from reflowing when values change.
 
 ## Elevation & Depth
 

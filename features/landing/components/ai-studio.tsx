@@ -2,9 +2,8 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
-import { useAuth } from "@/features/shared/auth/components/auth-provider";
+import { MemberLink } from "@/features/shared/auth/components/auth-provider";
 
 type Sample = {
   team: string;
@@ -63,15 +62,6 @@ const SAMPLES: Sample[] = [
  */
 export function AiStudio() {
   const [active, setActive] = useState(0);
-  const { username, isStaff, openAuth } = useAuth();
-  const cta = "press mt-6 inline-flex h-12 items-center gap-2 rounded-full bg-action px-6 text-[0.9375rem] font-semibold text-action-ink hover:bg-action-deep";
-  const ctaLabel = (
-    <>
-      <Sparkles aria-hidden="true" className="size-4.5" />
-      Try the AI studio
-      <ArrowRight aria-hidden="true" className="size-4" />
-    </>
-  );
 
   return (
     <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-14">
@@ -87,9 +77,8 @@ export function AiStudio() {
               width={1184}
               height={784}
               sizes="(min-width: 80rem) 44rem, (min-width: 64rem) 55vw, 100vw"
-              // The first paints with the page; the others load right after, so a tap never fades into a blank.
-              priority={i === 0}
-              loading={i === 0 ? undefined : "eager"}
+              // All three load together as the band comes near, so a tap never fades into a blank.
+              loading="lazy"
               className="landing-studio-shot absolute inset-0 size-full object-contain"
               data-on={i === active}
             />
@@ -157,16 +146,15 @@ export function AiStudio() {
           front and back. Make three designs a day, saved to your account, and attach one to a custom order so the shop sees
           exactly what you mean.
         </p>
-        {/* Customers go straight in; visitors create an account and land in the studio. Staff have no studio. */}
-        {username && !isStaff ? (
-          <Link href="/design" className={cta}>
-            {ctaLabel}
-          </Link>
-        ) : !username ? (
-          <button type="button" onClick={() => openAuth("signup", "", "/design")} aria-haspopup="dialog" className={cta}>
-            {ctaLabel}
-          </button>
-        ) : null}
+        <MemberLink
+          href="/design"
+          reason="studio"
+          className="press mt-6 inline-flex h-12 items-center gap-2 rounded-full bg-action px-6 text-[1rem] font-semibold text-action-ink hover:bg-action-deep"
+        >
+          <Sparkles aria-hidden="true" className="size-4.5" />
+          Try the AI studio
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </MemberLink>
       </div>
     </div>
   );

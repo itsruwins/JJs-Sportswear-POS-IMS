@@ -15,7 +15,18 @@ import { CategoryRail, FeaturedBand, ProductCard } from "./shop-parts";
 const LIVE_TABLES = ["products", "product_variants"] as const;
 
 /** The Shop tab: featured product, shop by sport, then every product with filters. */
-export function ShopView({ products, error, query }: { products: ShopProduct[]; error: boolean; query: ShopQuery }) {
+export function ShopView({
+  products,
+  error,
+  query,
+  live = true,
+}: {
+  products: ShopProduct[];
+  error: boolean;
+  query: ShopQuery;
+  /** Follow stock as it changes. Off for visitors, whose catalog is a shared copy up to a minute old. */
+  live?: boolean;
+}) {
   const featured = pickFeatured(products);
   const categories = categoriesWithProducts(products);
   const results = applyQuery(products, query);
@@ -23,7 +34,7 @@ export function ShopView({ products, error, query }: { products: ShopProduct[]; 
 
   return (
     <div className={pageShell}>
-      <LiveRefresh tables={LIVE_TABLES} />
+      {live && <LiveRefresh tables={LIVE_TABLES} />}
       <h1 className="sr-only">Shop</h1>
 
       {error ? (

@@ -74,6 +74,14 @@ export async function fetchCatalog(supabase: SupabaseClient) {
   return { products: res.data?.map(toProduct) ?? [], error: res.error };
 }
 
+/** Only these products, in no particular order: for a page that shows a few and not the whole catalog. */
+export async function fetchProducts(supabase: SupabaseClient, ids: string[]) {
+  const read = (select: string) => supabase.from("products").select(select).in("id", ids).returns<ProductRow[]>();
+  let res = await read(PRODUCT_SELECT);
+  if (missingColumn(res.error)) res = await read(PRODUCT_SELECT_BEFORE_D2);
+  return { products: res.data?.map(toProduct) ?? [], error: res.error };
+}
+
 export async function fetchProduct(supabase: SupabaseClient, id: string) {
   const read = (select: string) => supabase.from("products").select(select).eq("id", id).maybeSingle<ProductRow>();
   let res = await read(PRODUCT_SELECT);

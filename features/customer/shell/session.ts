@@ -19,16 +19,15 @@ export type CustomerProfile = {
 };
 
 /**
- * The customer app's authorization check. Verifies the session on the server and loads the
- * profile. Visitors without a session go to the landing page's login sheet (proxy.ts usually
- * catches them first); staff and owners belong in the admin. Cached per request, so the
- * layout and page share one lookup.
+ * Who is looking at a page anyone can open (the landing page, the shop, the cart). `profile` is
+ * set only for a customer: visitors, and staff having a look, browse without one. Verified on
+ * the server, and cached per request so the layout and page share one lookup.
  */
-export const requireCustomer = cache(async () => {
+export const getViewer = cache(async () => {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = claimsData?.claims?.sub;
-  if (!userId) redirect(`/?auth=login&next=${CUSTOMER_HOME}`);
+  if (!userId) return { supabase, profile: null, isStaff: false };
 
   // Every column, so a database without the name-parts update (20261030000000) still signs in;
   // the name parts then come back missing and read as empty.
@@ -38,12 +37,13 @@ export const requireCustomer = cache(async () => {
     .eq("id", userId)
     .single<Partial<CustomerProfile> & Pick<CustomerProfile, "id" | "username" | "created_at"> & { role: string }>();
 
-  if (!profile) redirect(`/?auth=login&next=${CUSTOMER_HOME}`);
-  if (profile.role !== "customer") redirect("/admin");
+  if (!profile) return { supabase, profile: null, isStaff: false };
+  if (profile.role !== "customer") return { supabase, profile: null, isStaff: true };
 
   const p = profile;
   return {
     supabase,
+    isStaff: false,
     profile: {
       id: p.id,
       username: p.username,
@@ -58,6 +58,18 @@ export const requireCustomer = cache(async () => {
       created_at: p.created_at,
     } satisfies CustomerProfile,
   };
+});
+
+/**
+ * The customer app's authorization check, for every page and action that belongs to one customer.
+ * Visitors without a session go to the landing page's login sheet (proxy.ts usually catches them
+ * first); staff and owners belong in the admin.
+ */
+export const requireCustomer = cache(async () => {
+  const { supabase, profile, isStaff } = await getViewer();
+  if (isStaff) redirect("/admin");
+  if (!profile) redirect(`/?auth=login&next=${CUSTOMER_HOME}`);
+  return { supabase, profile };
 });
 
 /** "JD" for Juan D. Dela Cruz Jr. (first and last name, past the middle initial and suffix). */

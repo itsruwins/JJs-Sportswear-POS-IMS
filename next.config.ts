@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
+// Product photos live in Supabase storage; next/image may resize those and nothing else.
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: supabaseUrl ? [new URL("/storage/v1/object/public/product-images/**", supabaseUrl)] : [],
+  },
   // Lets a phone or tablet on the shop's Wi-Fi open the dev server by its network address
   // (http://192.168.x.x:3000). Without it the page shows but no button works. Development only.
   allowedDevOrigins: ["192.168.*.*", "10.*.*.*"],

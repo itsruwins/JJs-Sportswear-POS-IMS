@@ -7,7 +7,7 @@ export function CartButton({ count, current }: { count: number; current: boolean
     <Link
       href="/cart"
       aria-current={current ? "page" : undefined}
-      className="press relative grid size-10 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-ground-2 hover:text-ink aria-[current=page]:bg-ground-2 aria-[current=page]:text-ink"
+      className="press relative grid size-11 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-ground-2 hover:text-ink aria-[current=page]:bg-ground-2 aria-[current=page]:text-ink"
     >
       <ShoppingBag aria-hidden="true" className="size-[1.2rem]" strokeWidth={1.9} />
       <span className="sr-only">Cart{count ? `, ${piecesLabel(count)}` : ", empty"}</span>

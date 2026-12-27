@@ -4,8 +4,14 @@ import { CustomerDock } from "@/features/customer/shell/components/customer-dock
 import { CustomerTopBar } from "@/features/customer/shell/components/customer-top-bar";
 import { SHOP } from "@/lib/shop";
 import { fetchChatUnread } from "@/features/customer/chat/data";
-import { fetchCartCount } from "@/features/customer/cart/data";
-import { givenName, initials, requireCustomer } from "@/features/customer/shell/session";
+import { mergeGuestCart } from "@/features/customer/cart/actions";
+import { CartMerge } from "@/features/customer/cart/components/cart-merge";
+import { fetchViewerCartCount } from "@/features/customer/cart/data";
+import { readGuestCart } from "@/features/customer/cart/guest";
+import { VisitorTopBar } from "@/features/customer/shell/components/visitor-top-bar";
+import { SiteFooter } from "@/features/landing/components/site-footer";
+import { AuthProvider } from "@/features/shared/auth/components/auth-provider";
+import { givenName, initials, getViewer } from "@/features/customer/shell/session";
 
 export const metadata: Metadata = {
   // "Shop · J&J Crafts & Sportswear"; a page without its own title shows the name alone.
@@ -14,19 +20,36 @@ export const metadata: Metadata = {
 };
 
 export default async function CustomerLayout({ children }: { children: React.ReactNode }) {
-  const { supabase, profile } = await requireCustomer();
-  const [chatUnread, cartCount] = await Promise.all([fetchChatUnread(supabase, profile.id), fetchCartCount(supabase, profile.id)]);
+  const viewer = await getViewer();
+  const { supabase, profile } = viewer;
+
+  // Visitors (and staff having a look) get the shop and the cart under the landing page's bar.
+  // Every other page here calls requireCustomer, which sends them to log in.
+  if (!profile) {
+    return (
+      <AuthProvider onCustomerSignedIn={mergeGuestCart}>
+        <SkipLink />
+        <VisitorTopBar cartCount={await fetchViewerCartCount(viewer)} />
+        <main id="main" className="flex-1 pb-20">
+          {children}
+        </main>
+        <SiteFooter />
+      </AuthProvider>
+    );
+  }
+
+  const [chatUnread, cartCount, guestCart] = await Promise.all([
+    fetchChatUnread(supabase, profile.id),
+    fetchViewerCartCount(viewer),
+    readGuestCart(),
+  ]);
   const unread = chatUnread ?? 0;
   const firstName = givenName(profile);
 
   return (
     <>
-      <a
-        href="#main"
-        className="sr-only fixed left-4 top-3 z-[var(--z-skip)] rounded-lg bg-ink px-4 py-2 text-ground focus:not-sr-only"
-      >
-        Skip to content
-      </a>
+      <SkipLink />
+      {guestCart.length > 0 && <CartMerge />}
       <CustomerTopBar
         userId={profile.id}
         avatarUrl={profile.avatar_url}
@@ -44,5 +67,16 @@ export default async function CustomerLayout({ children }: { children: React.Rea
       {/* Chat with the shop: a bubble over every page instead of a tab. */}
       <ChatWidget uid={profile.id} firstName={firstName} initialUnread={unread} hours={SHOP.hours} />
     </>
+  );
+}
+
+function SkipLink() {
+  return (
+    <a
+      href="#main"
+      className="sr-only fixed left-4 top-3 z-[var(--z-skip)] rounded-lg bg-ink px-4 py-2 text-ground focus:not-sr-only"
+    >
+      Skip to content
+    </a>
   );
 }

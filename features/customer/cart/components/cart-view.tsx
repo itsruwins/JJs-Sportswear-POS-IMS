@@ -19,6 +19,7 @@ import {
 } from "@/features/customer/cart/model";
 import type { TicketSummary } from "@/features/customer/tickets/data";
 import { GetTicketButton } from "@/features/customer/tickets/components/ticket-parts";
+import { CheckoutButton } from "./checkout-button";
 import { CartRow, DesignCard, SectionTitle, ShopDetails } from "./cart-parts";
 
 import { Status } from '../utils/status-cart'
@@ -34,11 +35,14 @@ export function CartView({
   lines,
   problem,
   openTickets,
+  guest = false,
 }: {
   lines: CartLine[];
   problem: "missing" | "error" | null;
   /** Tickets already waiting for the counter, one of each kind at most: a new one takes its items in. */
   openTickets: Record<TicketKind, TicketSummary | null>;
+  /** Not logged in: the cart lives on this device, and checking out asks for an account. */
+  guest?: boolean;
 }) {
   const [shown, apply] = useOptimistic(lines, (state: CartLine[], changes: Change[]) =>
     changes.reduce((acc, { line, quantity }) => {
@@ -110,7 +114,7 @@ export function CartView({
       ) : shown.length === 0 ? (
         <>
           <Status message={message} removed={removed} onUndo={undo} />
-          <EmptyCart />
+          <EmptyCart guest={guest} />
         </>
       ) : (
         <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-14">
@@ -190,12 +194,14 @@ export function CartView({
                   <p className="mt-2 max-w-[38ch] text-[0.875rem] leading-relaxed text-ink-2">
                     The counter charges the day’s price. Sold-out pieces aren’t counted.
                   </p>
-                  <div className="mt-6">
-                    <GetTicketButton kind="ready" disabled={pieces === 0} folds={openTickets.ready?.code ?? null} tone={both ? "ink" : "action"} />
-                    {pieces > 0 && needsLook > 0 && (
-                      <p className="mt-2 text-[0.875rem] leading-relaxed text-ink-2">Sold-out items stay in your cart.</p>
-                    )}
-                  </div>
+                  {!guest && (
+                    <div className="mt-6">
+                      <GetTicketButton kind="ready" disabled={pieces === 0} folds={openTickets.ready?.code ?? null} tone={both ? "ink" : "action"} />
+                      {pieces > 0 && needsLook > 0 && (
+                        <p className="mt-2 text-[0.875rem] leading-relaxed text-ink-2">Sold-out items stay in your cart.</p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -219,9 +225,18 @@ export function CartView({
                   <p className="mt-2 max-w-[38ch] text-[0.875rem] leading-relaxed text-ink-2">
                     Made after you order at the counter: at least half then, the rest at pickup. The counter charges the day’s price.
                   </p>
-                  <div className="mt-6">
-                    <GetTicketButton kind="design" disabled={designs.pieces === 0} folds={openTickets.design?.code ?? null} tone={both ? "ink" : "action"} />
-                  </div>
+                  {!guest && (
+                    <div className="mt-6">
+                      <GetTicketButton kind="design" disabled={designs.pieces === 0} folds={openTickets.design?.code ?? null} tone={both ? "ink" : "action"} />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* One way on for a visitor, whatever's in the cart: the tickets come after logging in. */}
+              {guest && (
+                <div className="mt-6">
+                  <CheckoutButton disabled={pieces + designs.pieces === 0} />
                 </div>
               )}
             </section>

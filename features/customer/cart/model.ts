@@ -2,6 +2,8 @@ import { sortSizes } from "@/features/shared/catalog/catalog";
 export const CART_MIGRATION = "supabase/migrations/20261023000000_customer_cart.sql";
 
 export const MAX_PER_LINE = 99;
+/** Different items (sizes) one cart holds, as the database limits it. */
+export const MAX_LINES = 50;
 
 export type CartLine = {
   variantId: string;

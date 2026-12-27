@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { LoaderCircle, ShoppingBag } from "lucide-react";
+import { MemberLink } from "@/features/shared/auth/components/auth-provider";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { garmentColor } from "@/features/shared/catalog/colors";
 import type { ShopProduct } from "@/features/customer/shop/model";
@@ -197,12 +197,13 @@ export function ProductDetail({
             {p.stock <= 0 ? "Sold out at the shop" : adding ? "Adding…" : "Add to cart"}
           </button>
           <CartNote note={note} />
-          <Link
+          <MemberLink
+            reason="custom-order"
             href={`/orders/new?product=${p.id}${color ? `&color=${encodeURIComponent(color)}` : ""}`}
             className="press inline-flex h-14 items-center justify-center rounded-full px-6 text-[1rem] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--ink)] hover:bg-ground-2"
           >
             Make a custom version
-          </Link>
+          </MemberLink>
           <p className="text-center text-[0.8125rem] text-ink-2">Your own colors, names, and numbers. The shop prices it after you send it.</p>
           <AskShop
             label="Ask the shop about this"

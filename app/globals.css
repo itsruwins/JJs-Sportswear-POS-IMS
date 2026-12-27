@@ -123,6 +123,18 @@
   color-scheme: light;
 }
 
+/* More contrast, when the device asks for it: secondary text and hairlines step toward the ink,
+   and the bar turns solid. Mixed from the current palette, so it holds in both themes. */
+@media (prefers-contrast: more) {
+  body {
+    --ink-2: color-mix(in oklch, var(--ink) 88%, var(--ground));
+    --line: color-mix(in oklch, var(--ink) 55%, var(--ground));
+    --board-ink-2: color-mix(in oklch, var(--board-ink) 92%, var(--board));
+    --board-line: color-mix(in oklch, var(--board-ink) 60%, var(--board));
+    --nav-bg: var(--ground);
+  }
+}
+
 /* Switching themes eases colors instead of snapping (skipped under reduced motion). */
 @media (prefers-reduced-motion: no-preference) {
   :root.theme-switching,
@@ -313,6 +325,27 @@ html {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+}
+
+/* Links in the bar over the public pages. */
+.visitor-link {
+  display: inline-flex;
+  align-items: center;
+  height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.visitor-link:hover {
+  background: var(--ground-2);
+  color: var(--ink);
+}
+.visitor-link[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 650;
 }
 
 /* ---------- Scoreboard ---------- */

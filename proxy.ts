@@ -1,11 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isCustomerPath } from "@/lib/paths";
+import { isCustomerPath, isOpenPath } from "@/lib/paths";
 
 /**
  * Keeps the Supabase session fresh on every request, and sends visitors without a
- * session away from /admin and the customer pages before any page work happens. This is
- * only the optimistic check: each layout verifies the role on the server.
+ * session away from /admin and the private customer pages before any page work happens (the
+ * shop and the cart are open to everyone). This is only the optimistic check: each layout verifies the role on the server.
  */
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -32,9 +32,9 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
 
   const path = request.nextUrl.pathname;
-  if (!data?.claims && (path.startsWith("/admin") || isCustomerPath(path))) {
+  if (!data?.claims && (path.startsWith("/admin") || (isCustomerPath(path) && !isOpenPath(path)))) {
     // Customers come back to the page they asked for; staff to the admin.
-    const next = path.startsWith("/admin") ? "/admin" : path;
+    const next = path.startsWith("/admin") ? "/admin" : path + request.nextUrl.search;
     const url = request.nextUrl.clone();
     url.pathname = "/";
     url.search = `?auth=login&next=${encodeURIComponent(next)}`;

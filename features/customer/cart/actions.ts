@@ -1,8 +1,9 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { requireCustomer } from "@/features/customer/shell/session";
+import { getViewer } from "@/features/customer/shell/session";
 import { DESIGN_TICKETS_MIGRATION } from "@/features/shared/tickets/model";
+import { changeGuestCart, readGuestCart, writeGuestCart, type GuestLine } from "./guest";
 import { CART_MIGRATION, MAX_PER_LINE } from "./model";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,9 +25,14 @@ function explain(error: { code?: string; message?: string; details?: string | nu
 }
 
 async function cartSet(variantId: string, quantity: number, add: boolean): Promise<CartResult> {
-  const { supabase } = await requireCustomer();
   if (typeof variantId !== "string" || !UUID.test(variantId) || !Number.isInteger(quantity) || quantity < 0 || quantity > MAX_PER_LINE) {
     return { ok: false, message: `Pick between 1 and ${MAX_PER_LINE} pieces.` };
+  }
+  const { supabase, profile } = await getViewer();
+  if (!profile) {
+    const r = await changeGuestCart(supabase, [{ variantId, quantity }], add);
+    refresh();
+    return r.ok ? { ok: true, quantity: r.quantities[0], capped: !add && r.quantities[0] < quantity } : r;
   }
   const { data, error } = await supabase.rpc("cart_set", { p_variant_id: variantId, p_quantity: quantity, p_add: add });
   // Refresh either way: a refusal usually means stock moved, and the page should show it.
@@ -49,7 +55,6 @@ export async function setCartQuantity(variantId: string, quantity: number): Prom
 export type RunResult = { ok: true; pieces: number } | { ok: false; message: string };
 
 export async function addRunToCart(sizes: { variantId: string; quantity: number }[]): Promise<RunResult> {
-  const { supabase } = await requireCustomer();
   const ok =
     Array.isArray(sizes) &&
     sizes.length >= 1 &&
@@ -57,6 +62,12 @@ export async function addRunToCart(sizes: { variantId: string; quantity: number 
     new Set(sizes.map((s) => s?.variantId)).size === sizes.length &&
     sizes.every((s) => typeof s?.variantId === "string" && UUID.test(s.variantId) && Number.isInteger(s.quantity) && s.quantity >= 1 && s.quantity <= MAX_PER_LINE);
   if (!ok) return { ok: false, message: `Pick at least one size, up to ${MAX_PER_LINE} pieces each.` };
+  const { supabase, profile } = await getViewer();
+  if (!profile) {
+    const r = await changeGuestCart(supabase, sizes, true);
+    refresh();
+    return r.ok ? { ok: true, pieces: r.quantities.reduce((n, q) => n + q, 0) } : r;
+  }
   const { data, error } = await supabase.rpc("cart_add_run", {
     p_items: sizes.map((s) => ({ variant_id: s.variantId, quantity: s.quantity })),
   });
@@ -69,4 +80,42 @@ export async function addRunToCart(sizes: { variantId: string; quantity: number 
     return { ok: false, message: r.ok ? "" : r.message };
   }
   return { ok: true, pieces: Number(data) };
+}
+
+/** Lines sent to the database at the same time while a guest cart moves over. */
+const MERGE_AT_ONCE = 5;
+
+/**
+ * Moves the cart built before logging in into the account's cart. A size that's in both keeps the
+ * larger count instead of the sum, so running this twice can't double an order. Lines that sold
+ * out or left the shop in the meantime are dropped; a line that failed for another reason (a lost
+ * connection) stays on the device and is tried again on the next page.
+ */
+export async function mergeGuestCart(): Promise<void> {
+  const { supabase, profile } = await getViewer();
+  if (!profile) return;
+  const guest = await readGuestCart();
+  if (guest.length === 0) return;
+
+  // Without the saved counts a larger one could be overwritten, so a failed read waits for the next try.
+  const { data: rows, error: unread } = await supabase
+    .from("cart_items")
+    .select("variant_id, quantity")
+    .eq("customer_id", profile.id)
+    .returns<{ variant_id: string; quantity: number }[]>();
+  if (unread) return;
+  const saved = new Map(rows.map((r) => [r.variant_id, r.quantity]));
+  const toMove = guest.filter((l) => l.quantity > (saved.get(l.variantId) ?? 0));
+  const failed: GuestLine[] = [];
+  for (let i = 0; i < toMove.length; i += MERGE_AT_ONCE) {
+    await Promise.all(
+      toMove.slice(i, i + MERGE_AT_ONCE).map(async (l) => {
+        const { error } = await supabase.rpc("cart_set", { p_variant_id: l.variantId, p_quantity: l.quantity, p_add: false });
+        const refused = error?.details === "sold_out" || error?.details === "unavailable" || error?.details === "full";
+        if (error && !refused) failed.push(l);
+      }),
+    );
+  }
+  await writeGuestCart(failed);
+  refresh();
 }

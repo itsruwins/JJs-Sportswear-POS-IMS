@@ -1,16 +1,18 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { CUSTOMER_HOME, isCustomerPath } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/client";
-import { AuthDialog, type AuthMode } from "./auth-dialog";
+import { AuthDialog, type AuthMode, type AuthReason } from "./auth-dialog";
 
 type AuthContextValue = {
   /**
    * Open the account sheet. Signed-in visitors see their account instead of a form.
-   * `next` is a customer or admin page to go to after signing in (instead of the default).
+   * `next` is a customer or admin page to go to after signing in (instead of the default);
+   * `reason` makes the sheet say why an account is needed.
    */
-  openAuth: (mode: AuthMode, username?: string, next?: string) => void;
+  openAuth: (mode: AuthMode, opts?: { next?: string; reason?: AuthReason }) => void;
   username: string | null;
   /** True for staff and the owner, who have an admin to go to. */
   isStaff: boolean;
@@ -25,7 +27,10 @@ export function useAuth() {
   return ctx;
 }
 
-type SheetState = { open: boolean; mode: AuthMode; prefill: string; nonce: number };
+/** For parts that also show where there's no sheet to open (a signed-in customer's pages): null there. */
+export const useOptionalAuth = () => useContext(AuthContext);
+
+type SheetState = { open: boolean; mode: AuthMode; reason?: AuthReason; nonce: number };
 
 const ADMIN_PATH = "/admin";
 
@@ -34,16 +39,24 @@ async function fetchIsStaff(userId: string) {
   return data?.role === "staff" || data?.role === "owner";
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({
+  children,
+  onCustomerSignedIn,
+}: {
+  children: React.ReactNode;
+  /** Runs after a customer signs in, before their next page opens (the guest cart moves over). */
+  onCustomerSignedIn?: () => Promise<void>;
+}) {
   const [username, setUsername] = useState<string | null>(null);
   const [isStaff, setIsStaff] = useState(false);
-  const [sheet, setSheet] = useState<SheetState>({ open: false, mode: "signup", prefill: "", nonce: 0 });
+  const [sheet, setSheet] = useState<SheetState>({ open: false, mode: "signup", nonce: 0 });
   // Where to go after logging in, when an admin or customer page sent the visitor here.
   const nextPath = useRef<string | null>(null);
 
-  const openAuth = useCallback((mode: AuthMode, prefill = "", next?: string) => {
-    if (next !== undefined) nextPath.current = next.startsWith(ADMIN_PATH) || isCustomerPath(next) ? next : null;
-    setSheet((s) => ({ open: true, mode, prefill, nonce: s.nonce + 1 }));
+  const openAuth = useCallback<AuthContextValue["openAuth"]>((mode, { next, reason } = {}) => {
+    // Every opening starts over, so closing a checkout sheet can't steer a later plain log in.
+    nextPath.current = next && (next.startsWith(ADMIN_PATH) || isCustomerPath(next)) ? next : null;
+    setSheet((s) => ({ open: true, mode, reason, nonce: s.nonce + 1 }));
   }, []);
 
   useEffect(() => {
@@ -65,13 +78,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let openTimer: number | undefined;
     const params = new URLSearchParams(window.location.search);
     if (params.get("auth") === "login") {
-      const next = params.get("next");
-      nextPath.current = next && (next.startsWith(ADMIN_PATH) || isCustomerPath(next)) ? next : null;
+      const next = params.get("next") ?? undefined;
       // Clean the URL only once the sheet opens: if this effect is torn down first (React's
       // dev double-run), the next run still finds the request and opens it.
       openTimer = window.setTimeout(() => {
         window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-        openAuth("login");
+        openAuth("login", { next });
       }, 0);
     }
 
@@ -85,11 +97,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUsername(name);
     const staff = await fetchIsStaff(userId);
     setIsStaff(staff);
+    // A failed move doesn't block signing in: the cart stays on the device and moves on the next page.
+    if (!staff) await onCustomerSignedIn?.().catch(() => {});
     // Staff go to the admin; customers to the page they asked for, or the shop.
     const next = nextPath.current;
     if (staff) window.location.assign(next?.startsWith(ADMIN_PATH) ? next : ADMIN_PATH);
     else window.location.assign(next && isCustomerPath(next) ? next : CUSTOMER_HOME);
-  }, []);
+  }, [onCustomerSignedIn]);
 
   const signOut = useCallback(async () => {
     await createClient().auth.signOut();
@@ -105,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       <AuthDialog
         open={sheet.open}
         mode={sheet.mode}
-        prefill={sheet.prefill}
+        reason={sheet.reason}
         nonce={sheet.nonce}
         username={username}
         isStaff={isStaff}
@@ -120,16 +134,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 /** A button that opens the account sheet; usable from server components. */
 export function AuthButton({
   mode,
+  next,
   className,
   children,
 }: {
   mode: AuthMode;
+  /** Where to go after signing in, instead of the default. */
+  next?: string;
   className?: string;
   children: React.ReactNode;
 }) {
   const { openAuth } = useAuth();
   return (
-    <button type="button" onClick={() => openAuth(mode)} className={className} aria-haspopup="dialog">
+    <button type="button" onClick={() => openAuth(mode, { next })} className={className} aria-haspopup="dialog">
+      {children}
+    </button>
+  );
+}
+
+/**
+ * A link to a page that needs an account. Signed-in people just follow it; a visitor gets the
+ * account sheet right here, which says why and then goes on to the page.
+ */
+export function MemberLink({
+  href,
+  reason,
+  className,
+  children,
+}: {
+  href: string;
+  reason: AuthReason;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const auth = useOptionalAuth();
+  if (!auth || auth.username) {
+    return (
+      <Link href={href} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button type="button" onClick={() => auth.openAuth("signup", { next: href, reason })} aria-haspopup="dialog" className={className}>
       {children}
     </button>
   );

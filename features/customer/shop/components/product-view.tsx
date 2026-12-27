@@ -14,11 +14,14 @@ export function ProductView({
   product,
   products,
   inCart,
+  live = true,
 }: {
   product: ShopProduct;
   products: ShopProduct[];
   /** Pieces already in the customer's cart, per variant id. */
   inCart: Record<string, number>;
+  /** Follow stock as it changes. Off for visitors, whose catalog is a shared copy up to a minute old. */
+  live?: boolean;
 }) {
   const category =
     (product.madeToOrder ? CATEGORIES.find((c) => c.id === MADE_TO_ORDER) : CATEGORIES.find((c) => c.id !== MADE_TO_ORDER && inCategory(product, c))) ?? null;
@@ -28,7 +31,7 @@ export function ProductView({
 
   return (
     <div className={pageShell}>
-      <LiveRefresh tables={LIVE_TABLES} />
+      {live && <LiveRefresh tables={LIVE_TABLES} />}
       <Link href="/shop" className="press -ml-2 mb-5 inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-[0.9375rem] font-medium text-ink-2 hover:text-ink">
         <ChevronLeft aria-hidden="true" className="size-4" />
         Shop

@@ -44,8 +44,8 @@ function applyChoice(choice: ThemeChoice) {
   listeners.forEach((l) => l());
 }
 
-/** Cycles Light → Dark → System. */
-export function ThemeButton({ className = "" }: { className?: string }) {
+/** Cycles Light → Dark → System. `named` spells the current choice out beside the icon. */
+export function ThemeButton({ className = "", named = false }: { className?: string; named?: boolean }) {
   const choice = useSyncExternalStore(subscribe, readChoice, () => "system" as ThemeChoice);
   const Icon = ICON[choice];
   const next = NEXT[choice];
@@ -56,9 +56,12 @@ export function ThemeButton({ className = "" }: { className?: string }) {
       onClick={() => applyChoice(next)}
       aria-label={`Theme: ${LABEL[choice]}. Switch to ${LABEL[next]}.`}
       title={`Theme: ${LABEL[choice]}`}
-      className={`press grid size-10 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-ground-2 hover:text-ink ${className}`}
+      className={`press shrink-0 rounded-full text-ink-2 hover:bg-ground-2 hover:text-ink ${
+        named ? "inline-flex h-11 items-center gap-2 px-3" : "grid size-10 place-items-center"
+      } ${className}`}
     >
       <Icon aria-hidden="true" className="size-[1.2rem]" strokeWidth={1.9} />
+      {named && <span>{LABEL[choice]}</span>}
     </button>
   );
 }

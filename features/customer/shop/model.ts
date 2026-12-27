@@ -29,6 +29,8 @@ export type ShopProduct = {
   image: string | null;
   /** Every photo, the main one first. */
   images: string[];
+  /** The photo for cards: a design's front view, else the main photo. */
+  front: string | null;
   /**
    * Made after it's ordered at the counter (the shop's jersey designs). It keeps no stock, so it's
    * always available; its "colors" are styles like "NBA cut · Set".
@@ -39,6 +41,12 @@ export type ShopProduct = {
   createdAt: string;
   variants: ShopVariant[];
 };
+
+/**
+ * A design's main photo is one picture of its six views, too small to read on a card. Its front
+ * view is uploaded as upper-front, so cards show that one; anything else shows its main photo.
+ */
+export const frontPhoto = (images: string[]) => images.find((src) => /\/upper-front\.\w+(\?|$)/.test(src)) ?? images[0] ?? null;
 
 /** Can be bought or ordered: in stock, or made to order. */
 export const available = (p: Pick<ShopProduct, "madeToOrder" | "stock">) => p.madeToOrder || p.stock > 0;
