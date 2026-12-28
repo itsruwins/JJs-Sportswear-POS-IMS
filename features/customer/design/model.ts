@@ -6,8 +6,8 @@ import { COLOR_SUGGESTIONS } from "@/features/customer/orders/model";
 
 export const DESIGNS_PER_DAY = 3;
 
-export const STUDIO_GARMENTS = ["Jersey", "Reversible jersey", "Sublimated jersey", "Dri-fit shirt", "Polo", "Jacket", "Hoodie"] as const;
-export const STUDIO_SPORTS = ["Basketball", "Volleyball", "Football", "Esports", "Running", "School PE"] as const;
+export const STUDIO_GARMENTS = ["Jersey", "Reversible jersey", "Sublimated jersey", "Dri-fit shirt"] as const;
+export const STUDIO_SPORTS = ["Basketball", "Esports", "Running", "School PE"] as const;
 /** Each style's prompt is written from the FLUX.2 jersey samples the shop collected. */
 export const STUDIO_STYLES = [
   { id: "shards", label: "Angular shards", prompt: "dynamic angular shards: layered sharp triangular slashes bursting up from the hem and the sides, overlapping like broken glass, with a clean open chest" },
@@ -21,6 +21,16 @@ export const STUDIO_STYLES = [
   { id: "minimal", label: "Minimal", prompt: "a minimal modern design: a mostly solid body with one thin accent band across the chest" },
 ] as const;
 export type StyleId = (typeof STUDIO_STYLES)[number]["id"];
+
+/**
+ * A saved design with a garment or sport the studio stopped offering (Polo, Jacket, Hoodie,
+ * Volleyball, Football). Customers no longer see it, except on an order it's already part of;
+ * supabase/seed/remove-retired-designs.mjs deletes the rest.
+ */
+export function isRetired(d: { garment?: string; sport?: string } | null | undefined) {
+  const gone = (v: string | undefined, offered: readonly string[]) => Boolean(v) && !offered.includes(v!);
+  return gone(d?.garment, STUDIO_GARMENTS) || gone(d?.sport, STUDIO_SPORTS);
+}
 
 export const MAX_COLORS = 3;
 export const MAX_EXTRA = 300;
@@ -71,16 +81,13 @@ export const blankPicks = (): DesignPicks => ({
 // FLUX.2), sent as image 1 so every design keeps the same cut.
 // ---------------------------------------------------------------------------
 
-export type ShapeId = "tank-nba" | "tank-regular" | "tee-v" | "shirt" | "polo" | "jacket" | "hoodie";
+export type ShapeId = "tank-nba" | "tank-regular" | "tee-v" | "shirt";
 
 const SHAPES: Record<ShapeId, { text: string; trim: string }> = {
   "tank-nba": { text: "sleeveless basketball jersey, NBA cut with side panels and a V-neck", trim: "collar, armhole binding, and side panels" },
   "tank-regular": { text: "sleeveless jersey, regular cut with a round neck and plain side seams", trim: "collar and armhole binding" },
   "tee-v": { text: "short-sleeve V-neck sports jersey with raglan sleeves", trim: "collar and sleeve cuffs" },
   shirt: { text: "short-sleeve round-neck dri-fit shirt", trim: "collar and sleeve cuffs" },
-  polo: { text: "short-sleeve sports polo shirt with a knit collar and button placket", trim: "collar, placket, and sleeve cuffs" },
-  jacket: { text: "full-zip sports track jacket with a stand-up collar", trim: "collar, zipper line, cuffs, and waistband" },
-  hoodie: { text: "pullover hoodie with a front pocket", trim: "hood edge, pocket edge, cuffs, and waistband" },
 };
 
 const JERSEYS: readonly string[] = ["Jersey", "Reversible jersey", "Sublimated jersey"];
@@ -90,9 +97,6 @@ export const hasCutChoice = (p: Pick<DesignPicks, "garment" | "sport">) => JERSE
 
 export function garmentShape(p: Pick<DesignPicks, "garment" | "sport" | "cut">): ShapeId {
   if (p.garment === "Dri-fit shirt") return "shirt";
-  if (p.garment === "Polo") return "polo";
-  if (p.garment === "Jacket") return "jacket";
-  if (p.garment === "Hoodie") return "hoodie";
   if (p.sport === "Basketball") return p.cut === "regular" ? "tank-regular" : "tank-nba";
   if (p.sport === "Running") return "tank-regular";
   return "tee-v";

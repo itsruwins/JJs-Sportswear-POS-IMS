@@ -171,13 +171,14 @@ curl -X POST http://localhost:3000/api/emails/send
 
 ### Seed and maintenance scripts
 
-These are in [`supabase/seed`](supabase/seed). The Node scripts sign in as the owner (they ask for the username, or the email if one was added, and the password in the terminal) and do nothing until you confirm.
+These are in [`supabase/seed`](supabase/seed). Most Node scripts sign in as the owner (they ask for the username, or the email if one was added, and the password in the terminal) and do nothing until you confirm.
 
 | File | What it does |
 | --- | --- |
 | `load-designs.mjs` | Loads the shop's made-to-order jersey designs from `designs.json` and `design-photos/`. Safe to run again; it only adds what's missing. Run with `node supabase/seed/load-designs.mjs`. |
 | `wipe-all-data.sql` | Deletes all products, sales, orders, payments, chats and stock history, keeping accounts. Run in the SQL Editor. **Cannot be undone.** |
 | `remove-test-orders.sql` | Removes the orders a test account checked out, with their tickets, approved orders, sales, payments and notifications, and puts the stock back. Run in the SQL Editor. Reports only, until you switch it to delete. |
+| `remove-retired-designs.mjs` | Deletes customers' saved AI designs for what the studio no longer offers (Polo, Jacket, Hoodie, Volleyball, Football), with their pictures. Keeps any that's part of an order. Needs `SUPABASE_SECRET_KEY` instead of the owner's log in. Run with `node supabase/seed/remove-retired-designs.mjs`; it only reports until you add `--delete`. **Cannot be undone.** |
 | `empty-storage.mjs` | Empties the uploaded-file buckets to go with the wipe. Run with `node supabase/seed/empty-storage.mjs`. |
 
 ---

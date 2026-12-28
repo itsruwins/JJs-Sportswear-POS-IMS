@@ -30,18 +30,6 @@ const SAMPLES: Sample[] = [
     alt: "A white sleeveless basketball jersey, front and back, with navy and red angular shards rising from the hem, MAYON BLAZERS and 23 on the front, DELA CRUZ and 23 on the back.",
   },
   {
-    team: "Eagles",
-    player: "Reyes 7",
-    picks: ["Volleyball", "Paint fade"],
-    colors: [
-      { name: "Gold", hex: "#F2A900" },
-      { name: "White", hex: "#F3F4F2" },
-      { name: "Navy", hex: "#1D2A48" },
-    ],
-    src: "/landing/studio-fade.webp",
-    alt: "A gold short-sleeve volleyball jersey, front and back, with navy shoulders and white wavy paint streaks, EAGLES and 7 on the front, REYES and 7 on the back.",
-  },
-  {
     team: "Mayon Blazers",
     player: "Villanueva 11",
     picks: ["Basketball", "Regular cut", "Brush strokes", "Team logo"],
@@ -56,8 +44,8 @@ const SAMPLES: Sample[] = [
 ];
 
 /**
- * The landing page's AI studio band: three real studio designs, each shown with the picks
- * that made it. Tapping a sample cross-fades the picture (all three are stacked, so nothing
+ * The landing page's AI studio band: real studio designs, each shown with the picks
+ * that made it. Tapping a sample cross-fades the picture (they are all stacked, so nothing
  * jumps or loads late), and the button opens the studio (sign-in first for visitors).
  */
 export function AiStudio() {
@@ -77,7 +65,7 @@ export function AiStudio() {
               width={1184}
               height={784}
               sizes="(min-width: 80rem) 44rem, (min-width: 64rem) 55vw, 100vw"
-              // All three load together as the band comes near, so a tap never fades into a blank.
+              // They all load together as the band comes near, so a tap never fades into a blank.
               loading="lazy"
               className="landing-studio-shot absolute inset-0 size-full object-contain"
               data-on={i === active}

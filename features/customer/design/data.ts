@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { DesignPicks } from "./model";
+import { isRetired, type DesignPicks } from "./model";
 
 /** The file to run in Supabase for studio details, refinements, previews, and the daily limit. */
 export const STUDIO_MIGRATION = "supabase/migrations/20261014000000_ai_design_studio.sql";
@@ -68,7 +68,8 @@ export async function fetchMyDesigns(supabase: SupabaseClient) {
   const toDesign = await sign(supabase, rows);
   const today = manilaDay();
   return {
-    designs: rows.map(toDesign),
+    // Counted below all the same: a design made today used one of today's tries.
+    designs: rows.filter((r) => !isRetired(r.details)).map(toDesign),
     usedToday: rows.filter((r) => r.attempt_date === today).length,
     migrated,
     error: Boolean(res.error && !missingColumn(res.error)),
@@ -86,5 +87,6 @@ export async function fetchMyDesign(supabase: SupabaseClient, id: string): Promi
   if (missingColumn(res.error)) res = await run(false);
   if (!res.data) return null;
   const row = res.data as unknown as Row;
+  if (isRetired(row.details)) return null;
   return (await sign(supabase, [row]))(row);
 }

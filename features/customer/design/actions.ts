@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { manilaDay } from "./data";
-import { buildPrompt, buildRefinePrompt, cleanPicks, DESIGNS_PER_DAY, garmentShape, type DesignPicks } from "./model";
+import { buildPrompt, buildRefinePrompt, cleanPicks, DESIGNS_PER_DAY, garmentShape, isRetired, type DesignPicks } from "./model";
 import { FluxError, fluxConfigured, fluxGenerate } from "./flux";
 import { blankImage } from "./blanks";
 import { requireVerifiedCustomer } from "@/features/customer/shell/session";
@@ -92,7 +92,7 @@ export async function refineDesign(parentId: string, change: string): Promise<De
     .select("id, generated_image_url, details")
     .eq("id", parentId)
     .maybeSingle<{ id: string; generated_image_url: string | null; details: DesignPicks | null }>();
-  if (!parent?.generated_image_url) return { ok: false, message: "That design doesn’t exist anymore." };
+  if (!parent?.generated_image_url || isRetired(parent.details)) return { ok: false, message: "That design doesn’t exist anymore." };
   // A refinement keeps the picks; the change itself is in the prompt.
   const picks = cleanPicks({ ...(parent.details ?? {}), extra: text }, profile.id) ?? cleanPicks({ garment: "Jersey", sport: "Basketball", style: "classic", colors: ["Black"], extra: text }, profile.id)!;
   // Only the design itself: its logo is already printed on it, and each extra image costs credits.
