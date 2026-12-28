@@ -68,13 +68,15 @@ export function SiteFooter() {
           </ul>
         </nav>
       </div>
-      <div className="mx-auto flex max-w-[80rem] flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-4 pb-8 pt-4 text-[0.875rem] text-ink-2 sm:px-6 lg:px-10">
-        <p>© 2026 {SHOP.name}</p>
-        <div className="-mx-3 flex items-center gap-2">
-          <AuthButton mode="login" next="/admin" className={`${link} px-3`}>
-            Staff log in
-          </AuthButton>
-          <ThemeButton named />
+      <div className="mx-auto max-w-[80rem] px-4 pb-8 sm:px-6 lg:px-10">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-4 text-[0.875rem] text-ink-2">
+          <p>© 2026 {SHOP.name}</p>
+          <div className="-mx-3 flex items-center gap-2">
+            <AuthButton mode="login" next="/admin" className={`${link} px-3`}>
+              Staff log in
+            </AuthButton>
+            <ThemeButton named />
+          </div>
         </div>
       </div>
     </footer>

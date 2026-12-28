@@ -48,6 +48,10 @@ export type ShopProduct = {
  */
 export const frontPhoto = (images: string[]) => images.find((src) => /\/upper-front\.\w+(\?|$)/.test(src)) ?? images[0] ?? null;
 
+/** One view of a design (they're uploaded by name, like upper-back), or null when it has none. */
+export const photoView = (images: string[], view: "upper-front" | "upper-back" | "lower-front") =>
+  images.find((src) => new RegExp(`/${view}\\.\\w+(\\?|$)`).test(src)) ?? null;
+
 /** Can be bought or ordered: in stock, or made to order. */
 export const available = (p: Pick<ShopProduct, "madeToOrder" | "stock">) => p.madeToOrder || p.stock > 0;
 export const variantAvailable = (p: Pick<ShopProduct, "madeToOrder">, v: Pick<ShopVariant, "stock">) => p.madeToOrder || v.stock > 0;

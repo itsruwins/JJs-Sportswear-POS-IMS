@@ -1375,7 +1375,166 @@ button.admin-dock-item[data-current="true"]:hover {
     inset 0 0 0 2.5px var(--signal);
 }
 
-/* Landing AI studio band: the three sample designs (cut out, transparent) are stacked and
+/* ---------- Landing page ---------- */
+
+/* The first screen: two rows of jerseys, edge to edge, then the slogan. Sized from the screen's
+   height so the button always lands on it, and from its width so the wall never runs short. */
+.landing-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(1.25rem, 4svh, 2.5rem);
+  min-height: min(calc(100svh - 4rem), 70rem);
+  padding-bottom: clamp(1.5rem, 5svh, 3rem);
+}
+.landing-wall {
+  --h: clamp(7rem, 20svh, 24rem);
+  display: grid;
+  /* As wide as the screen, not as its jerseys, so each row centers and spills both sides. */
+  grid-template-columns: 100%;
+  gap: calc(var(--h) * 0.08);
+  overflow: hidden;
+  padding-block: 0.75rem;
+}
+.landing-wall-row {
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--h) * 0.12);
+}
+/* The rows sit half a jersey apart, and slide in from opposite sides once. */
+.landing-wall-row:first-child {
+  margin-left: calc(var(--h) * -0.37);
+}
+.landing-wall-row:last-child {
+  margin-right: calc(var(--h) * -0.37);
+}
+.landing-wall-jersey {
+  position: relative;
+  flex: none;
+  width: calc(var(--h) * 0.62);
+  height: var(--h);
+  transition: transform 320ms var(--ease-out);
+}
+.landing-slogan {
+  font-size: clamp(2.75rem, min(14.5vw, 7svh), 5.5rem);
+}
+.landing-slogan span {
+  display: block;
+}
+@media (min-width: 48rem) {
+  .landing-wall {
+    --h: clamp(9rem, 27.5svh, 26rem);
+  }
+  .landing-slogan {
+    font-size: min(8.5vw, 7.7rem);
+    white-space: nowrap;
+  }
+  .landing-slogan span {
+    display: inline;
+  }
+}
+/* A tablet held upright has height to spare; a small phone has none. */
+@media (min-width: 48rem) and (orientation: portrait) {
+  .landing-wall {
+    --h: 33svh;
+  }
+}
+@media (max-width: 47.99rem) and (max-height: 43rem) {
+  .landing-wall {
+    --h: 6.5rem;
+    padding-block: 0.25rem;
+  }
+  .landing-hero {
+    gap: 0.75rem;
+    padding-bottom: 1rem;
+  }
+}
+@media (hover: hover) {
+  .landing-wall-jersey:hover {
+    transform: translateY(-3%);
+  }
+}
+
+/* Cut-out garments straight on the page. On the dark ground a thin light edge keeps a black
+   jersey from sinking into it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.landing-cutout, .landing-wall-jersey img) {
+    filter: drop-shadow(0 0 1px oklch(1 0 0 / 0.55));
+  }
+}
+:root[data-theme="dark"] :is(.landing-cutout, .landing-wall-jersey img) {
+  filter: drop-shadow(0 0 1px oklch(1 0 0 / 0.55));
+}
+
+/* A mouse over a design turns it to its back. Not on touch, where the back isn't even loaded. */
+.landing-pick-back {
+  display: none;
+}
+@media (hover: hover) {
+  .landing-pick-front,
+  .landing-pick-back {
+    transition: opacity 240ms var(--ease-out);
+  }
+  .landing-pick-back {
+    display: block;
+    opacity: 0;
+  }
+  .landing-pick:is(:hover, :focus-visible) [data-turns="true"] .landing-pick-front {
+    opacity: 0;
+  }
+  .landing-pick:is(:hover, :focus-visible) .landing-pick-back {
+    opacity: 1;
+  }
+}
+
+/* The set: back and front of the jersey side by side, the shorts in front of them. */
+.landing-set {
+  position: relative;
+  aspect-ratio: 1 / 1.02;
+}
+.landing-set img {
+  position: absolute;
+  height: auto;
+}
+.landing-set-back {
+  top: 0;
+  right: 0;
+  width: 46%;
+}
+.landing-set-front {
+  top: 0;
+  left: 0;
+  width: 44%;
+}
+.landing-set-shorts {
+  bottom: 0;
+  left: 30%;
+  width: 40%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-wall-row {
+    animation: wall-in 1100ms var(--ease-out);
+  }
+  .landing-wall-row:last-child {
+    --from: 9rem;
+  }
+}
+@keyframes wall-in {
+  from {
+    transform: translateX(var(--from, -9rem));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-wall-jersey {
+    transition: none;
+  }
+  .landing-wall-jersey:hover {
+    transform: none;
+  }
+}
+
+/* Landing AI studio band: the sample designs (cut out, transparent) are stacked and
    cross-fade. A soft drop shadow follows each garment's outline so it sits on the band. */
 .landing-studio-shot {
   opacity: 0;

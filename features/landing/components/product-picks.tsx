@@ -1,9 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { priceLabel } from "@/features/customer/shop/components/shop-parts";
-import type { ShopProduct } from "@/features/customer/shop/model";
+import { photoView, type ShopProduct } from "@/features/customer/shop/model";
 
-/** A few of the shop's products: photo, name, price. Two across on phones, four on wide screens. */
+const SIZES = "(min-width: 80rem) 18rem, (min-width: 48rem) 24vw, 46vw";
+
+/**
+ * A few of the shop's products: photo, name, price. Designs are cut out, so they sit straight on
+ * the page, and a mouse over one turns it to its back. Anything else keeps the photo backdrop.
+ */
 export function ProductPicks({ products }: { products: ShopProduct[] }) {
   if (products.length === 0) {
     return (
@@ -17,28 +22,26 @@ export function ProductPicks({ products }: { products: ShopProduct[] }) {
     );
   }
   return (
-    <ul className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-5 md:grid-cols-4 md:gap-y-12">
-      {products.map((p) => (
-        <li key={p.id}>
-          <Link href={`/shop/${p.id}`} className="shop-card group block rounded-[1.125rem]">
-            <div className="shop-tile aspect-[4/5]">
-              {p.front && (
-                <Image
-                  src={p.front}
-                  alt=""
-                  fill
-                  sizes="(min-width: 80rem) 18rem, (min-width: 48rem) 24vw, 48vw"
-                  className="shop-tile-art object-contain !p-[7%]"
-                />
-              )}
-            </div>
-            <div className="px-0.5 pb-1 pt-3">
-              <h3 className="text-[1rem] font-semibold leading-snug text-ink">{p.name}</h3>
-              <p className="tabular mt-0.5 text-[1rem] text-ink-2">{priceLabel(p)}</p>
-            </div>
-          </Link>
-        </li>
-      ))}
+    <ul className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 md:grid-cols-4 lg:gap-x-10 lg:gap-y-16">
+      {products.map((p) => {
+        const back = p.madeToOrder ? photoView(p.images, "upper-back") : null;
+        return (
+          <li key={p.id}>
+            <Link href={`/shop/${p.id}`} className={`landing-pick group block rounded-xl ${p.madeToOrder ? "" : "shop-card"}`}>
+              <div className={`relative aspect-[5/8] ${p.madeToOrder ? "" : "shop-tile"}`} data-turns={!!back}>
+                {p.front && (
+                  <Image src={p.front} alt="" fill sizes={SIZES} className={p.madeToOrder ? "landing-cutout landing-pick-front object-contain" : "shop-tile-art object-contain"} />
+                )}
+                {back && <Image src={back} alt="" fill sizes={SIZES} className="landing-cutout landing-pick-back object-contain" />}
+              </div>
+              <div className="pt-4">
+                <h3 className="text-[1.0625rem] font-semibold leading-snug text-ink">{p.name}</h3>
+                <p className="tabular mt-0.5 text-[1.0625rem] text-ink-2">{priceLabel(p)}</p>
+              </div>
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }
