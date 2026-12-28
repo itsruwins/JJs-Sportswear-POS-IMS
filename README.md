@@ -159,7 +159,7 @@ The full schema (tables, RLS policies, RPC functions, storage buckets and realti
    ```
    After that, the owner assigns staff and owner roles from **Admin → Staff**.
 
-Payment deadlines run as a scheduled job (`order-deadlines`, every 5 minutes) that `20261102000000_order_deadlines.sql` creates with Supabase's `pg_cron` extension. Another (`pickup-reminders`, every day at 9 AM Manila time) reminds customers 15 and 25 days after an order is ready that they have 30 days to pick it up. It never voids anything; the owner decides.
+Payment deadlines run as a scheduled job (`order-deadlines`, every 5 minutes) that `20261102000000_order_deadlines.sql` creates with Supabase's `pg_cron` extension. Another (`pickup-reminders`, every day at 9 AM Manila time) reminds customers 15 and 25 days after an order is ready that they have 30 days to pick it up. A third (`unclaimed-orders`, same time) tells the owner once the 30 days are over. Neither voids anything; the owner decides.
 
 [`supabase/launch`](supabase/launch) holds files to run by hand on the day a release goes live, after the new site is up. They are kept out of `migrations` so they can't run early with the others.
 
