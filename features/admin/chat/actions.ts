@@ -1,7 +1,7 @@
 "use server";
 
 import { CHAT_MIGRATION, CHAT_PHOTOS_MIGRATION, MESSAGE_MAX } from "./data";
-import { requireStaff } from "@/features/admin/shell/session";
+import { requireReadyStaff } from "@/features/admin/shell/session";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validId = (id: unknown): id is string => typeof id === "string" && UUID.test(id);
@@ -11,7 +11,7 @@ export type ChatResult = { ok: true } | { ok: false; message: string };
 
 /** The owner replies to a customer, optionally about one of their orders, with an optional photo. */
 export async function sendMessage(customerId: string, text: string, orderId: string | null, photoPath: string | null = null): Promise<ChatResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return { ok: false, message: "Only the owner can message customers." };
   if (!validId(customerId) || (orderId !== null && !validId(orderId))) return { ok: false, message: "That conversation doesn’t exist anymore." };
   const message = typeof text === "string" ? text.trim() : "";
@@ -40,7 +40,7 @@ export async function sendMessage(customerId: string, text: string, orderId: str
 
 /** Opening a conversation reads it: the customer's messages, and this owner's alerts about them. */
 export async function markThreadRead(customerId: string): Promise<ChatResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner" || !validId(customerId)) return { ok: false, message: "" };
   const [msgs, alerts] = await Promise.all([
     supabase

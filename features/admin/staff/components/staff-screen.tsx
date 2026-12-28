@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, LoaderCircle, Mail, Phone, Search, UserPlus, X } from "lucide-react";
 import { changeRole, searchAccounts } from "@/features/admin/staff/actions";
+import { StaffReset } from "@/features/admin/staff/components/staff-reset";
 import { displayName, type Account, type AccountRole, type Member } from "@/features/admin/staff/data";
 
 const secondary =
@@ -27,6 +28,7 @@ type Notice = { id: number; tone: "done" | "problem"; text: string; at: "team" |
 export function StaffScreen({ members, meId }: { members: Member[]; meId: string }) {
   const router = useRouter();
   const [change, setChange] = useState<Change | null>(null);
+  const [resetting, setResetting] = useState<Account | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   // Accounts already on the team drop out of earlier search results right away.
   const [promoted, setPromoted] = useState<Set<string>>(new Set());
@@ -66,7 +68,7 @@ export function StaffScreen({ members, meId }: { members: Member[]; meId: string
         <NoticeLine notice={notice?.at === "team" ? notice : null} onDismiss={() => setNotice(null)} />
         <ul>
           {members.map((m) => (
-            <MemberRow key={m.id} member={m} isMe={m.id === meId} onChange={setChange} />
+            <MemberRow key={m.id} member={m} isMe={m.id === meId} onChange={setChange} onReset={setResetting} />
           ))}
         </ul>
         {staff === 0 && (
@@ -81,6 +83,7 @@ export function StaffScreen({ members, meId }: { members: Member[]; meId: string
       />
 
       <ConfirmChange change={change} onCancel={() => setChange(null)} onDone={finish} />
+      <StaffReset account={resetting} onClose={() => setResetting(null)} />
     </>
   );
 }
@@ -202,7 +205,17 @@ function Contact({ account }: { account: Account }) {
   );
 }
 
-function MemberRow({ member: m, isMe, onChange }: { member: Member; isMe: boolean; onChange: (c: Change) => void }) {
+function MemberRow({
+  member: m,
+  isMe,
+  onChange,
+  onReset,
+}: {
+  member: Member;
+  isMe: boolean;
+  onChange: (c: Change) => void;
+  onReset: (a: Account) => void;
+}) {
   return (
     // Phones stack everything; tablets put contact and last change side by side; desktops use one line.
     <li className="grid gap-x-6 gap-y-3 border-b border-line py-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_minmax(0,1fr)_16.5rem] lg:items-center">
@@ -231,8 +244,11 @@ function MemberRow({ member: m, isMe, onChange }: { member: Member; isMe: boolea
         {isMe ? (
           <p className="text-[0.8125rem] text-ink-2 lg:text-right">Another owner can change your role.</p>
         ) : m.role === "staff" ? (
-          // Removing is the routine change; promoting is rare and high-trust, so it stays quiet.
+          // Resetting and removing are the routine changes; promoting is rare and high-trust, so it stays quiet.
           <>
+            <button type="button" className={secondary} onClick={() => onReset(m)}>
+              Reset password<span className="sr-only">: {displayName(m)}</span>
+            </button>
             <button type="button" className={secondary} onClick={() => onChange({ account: m, from: "staff", to: "customer" })}>
               Remove from staff<span className="sr-only">: {displayName(m)}</span>
             </button>

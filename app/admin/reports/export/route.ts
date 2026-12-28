@@ -3,7 +3,7 @@ import { csvResponse } from "@/features/admin/reports/csv";
 import { fetchHistoryForExport, historyBounds, manilaToday, parseHistoryFilters } from "@/features/admin/history/data";
 import { fetchMovements, fetchStockRows, needsRestock, STATE_LABEL } from "@/features/admin/stock/data";
 import { fetchSalesReport } from "@/features/admin/reports/data";
-import { requireStaff } from "@/features/admin/shell/session";
+import { requireReadyStaff } from "@/features/admin/shell/session";
 
 const SALES_KINDS = ["sales-summary", "sales-series", "sales-products", "sales-variants", "sales-cashiers"];
 
@@ -28,7 +28,7 @@ const manilaTime = (iso: string) => stamp.format(new Date(iso)).replace(",", "")
 
 /** The inventory report's CSV downloads. Owner only, like the Reports page. */
 export async function GET(request: NextRequest) {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return new Response("Only the owner can download reports.", { status: 403 });
 
   const params = Object.fromEntries(request.nextUrl.searchParams);

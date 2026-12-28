@@ -8,7 +8,7 @@ import { cleanReference } from "@/features/shared/payments/model";
 import { fetchProviders } from "@/features/shared/payments/data";
 import { geminiConfigured, GeminiError, readReceiptImage } from "@/features/admin/pos/gemini";
 import { checkReading, concernsOf, type ReceiptField, type ReceiptFields, type ScanConcern } from "@/features/admin/pos/scan";
-import { requireStaff } from "@/features/admin/shell/session";
+import { requireReadyStaff } from "@/features/admin/shell/session";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validId = (id: unknown): id is string => typeof id === "string" && UUID.test(id);
@@ -50,7 +50,7 @@ export async function recordPayment(
   proofPath: string | null,
   note: string,
 ): Promise<PayResult> {
-  const { supabase } = await requireStaff();
+  const { supabase } = await requireReadyStaff();
   const value = amountOf(amount);
   if (
     !validId(orderId) ||
@@ -104,7 +104,7 @@ export async function recordPayment(
 
 /** Accepts a customer's receipt for the amount that reached the shop's account. */
 export async function verifyPayment(id: string, received: number): Promise<PayResult> {
-  const { supabase } = await requireStaff();
+  const { supabase } = await requireReadyStaff();
   if (!validId(id)) return { ok: false, message: "That payment doesn’t exist." };
   const value = amountOf(received);
   if (value === null) return { ok: false, message: "Enter the amount that arrived." };
@@ -116,7 +116,7 @@ export async function verifyPayment(id: string, received: number): Promise<PayRe
 }
 
 export async function rejectPayment(id: string, reason: string): Promise<PayResult> {
-  const { supabase } = await requireStaff();
+  const { supabase } = await requireReadyStaff();
   if (!validId(id)) return { ok: false, message: "That payment doesn’t exist." };
   const why = textOf(reason);
   if (why.length < 3) return { ok: false, message: "Tell the customer why the payment was rejected." };
@@ -127,7 +127,7 @@ export async function rejectPayment(id: string, reason: string): Promise<PayResu
 }
 
 export async function recordRefund(orderId: string, amount: number, method: RefundMethod, note: string): Promise<PayResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return { ok: false, message: "Only the owner can record refunds." };
   const value = amountOf(amount);
   if (!validId(orderId) || !isRefundMethod(method)) return { ok: false, message: "That refund doesn’t look right." };
@@ -140,7 +140,7 @@ export async function recordRefund(orderId: string, amount: number, method: Refu
 }
 
 export async function overrideRule(orderId: string, kind: "production" | "pickup", reason: string): Promise<PayResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return { ok: false, message: "Only the owner can make this exception." };
   if (!validId(orderId) || (kind !== "production" && kind !== "pickup")) return { ok: false, message: "That exception doesn’t exist." };
   const why = textOf(reason);
@@ -155,7 +155,7 @@ export async function overrideRule(orderId: string, kind: "production" | "pickup
 
 /** Owner: a counter e-payment found in the shop's account, not found or wrong (with a reason), or back to be checked. */
 export async function checkCounterPayment(id: string, status: "matched" | "disputed" | "cashier_confirmed", note = ""): Promise<PayResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return { ok: false, message: "Only the owner can check counter e-payments." };
   if (!validId(id) || !["matched", "disputed", "cashier_confirmed"].includes(status)) return { ok: false, message: "That payment doesn’t exist." };
   const reason = textOf(note);
@@ -183,7 +183,7 @@ const IMAGE_TYPES: Record<string, (b: Uint8Array) => boolean> = {
  * once and kept (receipt_scans.payment_id); `again` reads it fresh. Nothing about the payment changes.
  */
 export async function readPaymentScreenshot(paymentId: string, again = false): Promise<ScreenshotReading> {
-  const { supabase } = await requireStaff();
+  const { supabase } = await requireReadyStaff();
   const fail = (kind: Exclude<ScreenshotReading, { ok: true }>["kind"], message: string): ScreenshotReading => ({ ok: false, kind, message });
   if (!validId(paymentId)) return fail("none", "That payment doesn’t exist.");
 
@@ -256,7 +256,7 @@ export type AccountInput = { acceptsOnline: boolean; accountName: string; accoun
 
 /** Owner: where customers send custom-order payments through a provider, and whether it takes them online. */
 export async function updateProviderAccount(code: string, input: AccountInput): Promise<PayResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return { ok: false, message: "Only the owner can change the shop’s accounts." };
   if (typeof code !== "string" || !/^[a-z][a-z0-9_]{1,31}$/.test(code) || !input || typeof input.acceptsOnline !== "boolean") {
     return { ok: false, message: "That account doesn’t look right." };

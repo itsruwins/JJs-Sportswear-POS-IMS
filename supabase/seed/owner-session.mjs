@@ -73,8 +73,9 @@ export async function signInAsOwner({ script, stopped = "Stopped. Nothing was ch
   const supabase = createClient(url, key, { auth: { persistSession: false } });
   // Accounts sign in by username; the app logs in with a placeholder email made from it
   // (features/shared/auth/credentials.ts, usernameToEmail).
-  const username = await ask("Owner username: ");
-  const email = `${username.toLowerCase()}@jjsportswear.local`;
+  // An owner who added an email in the admin signs in with that email instead.
+  const login = (await ask("Owner username (or email, if you added one): ")).toLowerCase();
+  const email = login.includes("@") ? login : `${login}@jjsportswear.local`;
   const password = await askHidden("Password (hidden as you type): ", stopped);
   const { data: auth, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw new Error(`Sign-in failed: ${error.message}`);

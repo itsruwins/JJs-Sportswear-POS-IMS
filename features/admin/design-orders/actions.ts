@@ -3,7 +3,7 @@
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { cleanReference } from "@/features/shared/payments/model";
 import { TICKET_ORDERS_MIGRATION } from "@/features/shared/tickets/model";
-import { requireStaff } from "@/features/admin/shell/session";
+import { requireReadyStaff } from "@/features/admin/shell/session";
 import { COUNTER_ORDERS_MIGRATION } from "./data";
 import { MAX_PIECES, phoneOk } from "./model";
 import { nameToRow, toSuffix, type NameParts } from "@/features/shared/names/model";
@@ -45,7 +45,7 @@ export type PlaceResult =
  * With a design ticket, create_ticket_order places it and marks the ticket ordered in the same step.
  */
 export async function placeCounterOrder(raw: PlaceInput): Promise<PlaceResult> {
-  const { supabase } = await requireStaff();
+  const { supabase } = await requireReadyStaff();
 
   const items = Array.isArray(raw?.items)
     ? raw.items.filter((i) => isId(i?.variantId) && Number.isInteger(i?.quantity) && i.quantity >= 1 && i.quantity <= MAX_PIECES)

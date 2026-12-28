@@ -4,15 +4,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Link from "next/link";
 import { CUSTOMER_HOME, isCustomerPath } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/client";
+import { markActive } from "@/features/shared/auth/idle";
 import { AuthDialog, type AuthMode, type AuthReason } from "./auth-dialog";
 
 type AuthContextValue = {
   /**
    * Open the account sheet. Signed-in visitors see their account instead of a form.
    * `next` is a customer or admin page to go to after signing in (instead of the default);
-   * `reason` makes the sheet say why an account is needed.
+   * `reason` makes the sheet say why an account is needed. On the way to the admin the log in asks
+   * only for a password, unless `byUsername`.
    */
-  openAuth: (mode: AuthMode, opts?: { next?: string; reason?: AuthReason }) => void;
+  openAuth: (mode: AuthMode, opts?: { next?: string; reason?: AuthReason; byUsername?: boolean }) => void;
   username: string | null;
   /** True for staff and the owner, who have an admin to go to. */
   isStaff: boolean;
@@ -30,7 +32,7 @@ export function useAuth() {
 /** For parts that also show where there's no sheet to open (a signed-in customer's pages): null there. */
 export const useOptionalAuth = () => useContext(AuthContext);
 
-type SheetState = { open: boolean; mode: AuthMode; reason?: AuthReason; nonce: number };
+type SheetState = { open: boolean; mode: AuthMode; reason?: AuthReason; passwordOnly: boolean; nonce: number };
 
 const ADMIN_PATH = "/admin";
 
@@ -49,14 +51,14 @@ export function AuthProvider({
 }) {
   const [username, setUsername] = useState<string | null>(null);
   const [isStaff, setIsStaff] = useState(false);
-  const [sheet, setSheet] = useState<SheetState>({ open: false, mode: "signup", nonce: 0 });
+  const [sheet, setSheet] = useState<SheetState>({ open: false, mode: "signup", passwordOnly: false, nonce: 0 });
   // Where to go after logging in, when an admin or customer page sent the visitor here.
   const nextPath = useRef<string | null>(null);
 
-  const openAuth = useCallback<AuthContextValue["openAuth"]>((mode, { next, reason } = {}) => {
+  const openAuth = useCallback<AuthContextValue["openAuth"]>((mode, { next, reason, byUsername } = {}) => {
     // Every opening starts over, so closing a checkout sheet can't steer a later plain log in.
     nextPath.current = next && (next.startsWith(ADMIN_PATH) || isCustomerPath(next)) ? next : null;
-    setSheet((s) => ({ open: true, mode, reason, nonce: s.nonce + 1 }));
+    setSheet((s) => ({ open: true, mode, reason, passwordOnly: Boolean(next?.startsWith(ADMIN_PATH)) && !byUsername, nonce: s.nonce + 1 }));
   }, []);
 
   useEffect(() => {
@@ -83,7 +85,7 @@ export function AuthProvider({
       // dev double-run), the next run still finds the request and opens it.
       openTimer = window.setTimeout(() => {
         window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-        openAuth("login", { next });
+        openAuth("login", { next, byUsername: params.get("by") === "username" });
       }, 0);
     }
 
@@ -99,6 +101,8 @@ export function AuthProvider({
     setIsStaff(staff);
     // A failed move doesn't block signing in: the cart stays on the device and moves on the next page.
     if (!staff) await onCustomerSignedIn?.().catch(() => {});
+    // The admin's hour without activity starts now, not when it was last used.
+    if (staff) markActive();
     // Staff go to the admin; customers to the page they asked for, or the shop.
     const next = nextPath.current;
     if (staff) window.location.assign(next?.startsWith(ADMIN_PATH) ? next : ADMIN_PATH);
@@ -120,6 +124,7 @@ export function AuthProvider({
         open={sheet.open}
         mode={sheet.mode}
         reason={sheet.reason}
+        passwordOnly={sheet.passwordOnly}
         nonce={sheet.nonce}
         username={username}
         isStaff={isStaff}

@@ -8,6 +8,20 @@ export const USERNAME_PATTERN = /^[A-Za-z0-9_.]{3,30}$/;
 export const USERNAME_HINT = "3–30 characters: letters, numbers, dots, or underscores.";
 export const PASSWORD_MIN = 8;
 
+/** Owner and staff: the password alone says who they are, so it has to be longer. */
+export const STAFF_PASSWORD_MIN = 12;
+/** Longer than this, the end wouldn't count (a limit of bcrypt, in bytes). */
+const PASSWORD_MAX_BYTES = 72;
+
+/** What's wrong with a password an owner or staff member picked, or null. */
+export function checkStaffPassword(password: string, username: string) {
+  if (password.length < STAFF_PASSWORD_MIN) return `Use at least ${STAFF_PASSWORD_MIN} characters.`;
+  if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) return "That’s too long. Use 72 characters or fewer.";
+  if (password.toLowerCase().includes(username.toLowerCase())) return "Leave your username out of it. Customers can see it.";
+  if (new Set(password.toLowerCase()).size < 5) return "That’s too easy to guess. Try a few unrelated words.";
+  return null;
+}
+
 // The domain keeps the shop's old name on purpose: every account's login address in Supabase Auth is stored
 // with it, so changing it here alone would lock everyone out. People never see it.
 const PLACEHOLDER_DOMAIN = "@jjsportswear.local";

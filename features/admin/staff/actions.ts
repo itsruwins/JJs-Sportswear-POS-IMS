@@ -1,6 +1,8 @@
 "use server";
 
 import { ownerSession } from "@/features/admin/shell/session";
+import { oneTimeCode, STAFF_LOGIN_MIGRATION } from "@/features/shared/auth/staff-login";
+import { createSecretClient } from "@/lib/supabase/secret";
 import { displayName, PROFILE_COLUMNS, toAccount, type Account, type AccountRole } from "./data";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +44,7 @@ export async function searchAccounts(raw: string): Promise<SearchResult> {
 }
 
 const DONE: Record<AccountRole, (who: string) => string> = {
-  staff: (who) => `${who} is now staff.`,
+  staff: (who) => `${who} is now staff. The first time, they log in with their username and choose a new password.`,
   owner: (who) => `${who} is now an owner.`,
   customer: (who) => `${who} is no longer staff.`,
 };
@@ -95,4 +97,35 @@ export async function changeRole(userId: string, from: AccountRole, to: AccountR
     return { ok: false, message: "We couldn’t change the role. Try again." };
   }
   return { ok: true, message: DONE[to](who) };
+}
+
+export type ResetResult = { ok: true; code: string } | { ok: false; message: string };
+
+/** How long a one-time code works. */
+const CODE_HOURS = 24;
+
+/**
+ * Replaces a staff member's password with a one-time code for the owner to hand over. It logs them
+ * out everywhere, and they choose their own password as soon as they log in with it.
+ */
+export async function resetStaffPassword(userId: string): Promise<ResetResult> {
+  const session = await ownerSession();
+  if (!session) return { ok: false, message: "Only the owner can reset a password." };
+  if (typeof userId !== "string" || !UUID.test(userId)) return { ok: false, message: "We couldn’t find that account." };
+  const { data: target } = await session.supabase.from("profiles").select("role").eq("id", userId).maybeSingle<{ role: string }>();
+  if (target?.role !== "staff") return { ok: false, message: "Only staff passwords can be reset here. Refresh the page to see the latest list." };
+
+  const secret = createSecretClient();
+  if (!secret) return { ok: false, message: "Passwords can’t be reset yet: this server is missing SUPABASE_SECRET_KEY." };
+  const code = oneTimeCode();
+  // Asked first, so a database without the update is noticed before their password changes.
+  const { error: notReady } = await secret.rpc("staff_password_check", { p_user_id: userId, p_password: code });
+  if (notReady?.code === "PGRST202") return { ok: false, message: `This needs the latest database update (${STAFF_LOGIN_MIGRATION}).` };
+  if (notReady) return { ok: false, message: "We couldn’t reset the password. Try again." };
+
+  const { error } = await secret.auth.admin.updateUserById(userId, { password: code });
+  if (error) return { ok: false, message: "We couldn’t reset the password. Try again." };
+  const { error: unsaved } = await secret.rpc("save_staff_password", { p_user_id: userId, p_password: code, p_hours: CODE_HOURS });
+  if (unsaved) return { ok: false, message: "Their old password stopped working, but the new code wasn’t saved. Reset it again." };
+  return { ok: true, code };
 }

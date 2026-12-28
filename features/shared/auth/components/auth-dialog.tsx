@@ -35,6 +35,8 @@ type AuthDialogProps = {
   open: boolean;
   mode: AuthMode;
   reason?: AuthReason;
+  /** Owner and staff on their way to the admin: the password alone says who they are. */
+  passwordOnly: boolean;
   nonce: number;
   username: string | null;
   isStaff: boolean;
@@ -54,7 +56,7 @@ function rubberband(overshoot: number, dimension: number, constant = 0.55) {
   return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
 }
 
-export function AuthDialog({ open, mode, reason, nonce, username, isStaff, onSignedIn, onSignOut, onClose }: AuthDialogProps) {
+export function AuthDialog({ open, mode, reason, passwordOnly, nonce, username, isStaff, onSignedIn, onSignOut, onClose }: AuthDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOnBackdrop = useRef(false);
   const titleId = useId();
@@ -144,6 +146,7 @@ export function AuthDialog({ open, mode, reason, nonce, username, isStaff, onSig
           key={nonce}
           initialMode={mode}
           reason={reason}
+          passwordOnly={passwordOnly}
           titleId={titleId}
           signedInAs={username}
           isStaff={isStaff}
@@ -159,6 +162,7 @@ export function AuthDialog({ open, mode, reason, nonce, username, isStaff, onSig
 type PanelProps = {
   initialMode: AuthMode;
   reason?: AuthReason;
+  passwordOnly: boolean;
   titleId: string;
   signedInAs: string | null;
   isStaff: boolean;
@@ -182,6 +186,13 @@ const COPY = {
     submit: "Log in",
     pending: "Logging in…",
   },
+} as const;
+
+const STAFF_COPY = {
+  title: "Open the admin.",
+  sub: "Enter your owner or staff password. First time here? Use your username once.",
+  submit: "Log in",
+  pending: "Logging in…",
 } as const;
 
 /** Forgot password: ask for a code, then use it. */
@@ -220,8 +231,9 @@ const REASONS: Record<AuthReason, { title: Record<AuthMode, string>; sub: string
   },
 };
 
-function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSignedIn, onSignOut, onDone }: PanelProps) {
+function AuthPanel({ initialMode, reason, passwordOnly, titleId, signedInAs, isStaff, onSignedIn, onSignOut, onDone }: PanelProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [onlyPassword, setOnlyPassword] = useState(passwordOnly);
   const [view, setView] = useState<"form" | "forgot" | "reset" | "done">(signedInAs ? "done" : "form");
   const [who, setWho] = useState(signedInAs ?? "");
 
@@ -241,7 +253,8 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
 
   const ids = { username: useId(), password: useId(), phone: useId(), email: useId(), form: useId() };
   const signingUp = view === "form" && mode === "signup";
-  const copy = view === "forgot" || view === "reset" ? RESET_COPY[view] : { ...COPY[mode], ...(reason ? { title: REASONS[reason].title[mode], sub: REASONS[reason].sub } : null) };
+  const staffLogIn = view === "form" && mode === "login" && onlyPassword;
+  const copy = view === "forgot" || view === "reset" ? RESET_COPY[view] : staffLogIn ? STAFF_COPY : { ...COPY[mode], ...(reason ? { title: REASONS[reason].title[mode], sub: REASONS[reason].sub } : null) };
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -249,13 +262,15 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
     setErrors({});
   };
 
+  const focusFirstField = () => requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus());
+
   // The forgot-password steps keep the sheet open, so the next field takes the focus.
   const show = (next: "forgot" | "reset") => {
     setView(next);
     setErrors({});
     setCode("");
     setPassword("");
-    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus());
+    focusFirstField();
   };
 
   const validate = (): Errors => {
@@ -274,7 +289,8 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
       if (password.length < PASSWORD_MIN) next.password = `Use at least ${PASSWORD_MIN} characters.`;
       return next;
     }
-    if (!username) next.username = "Enter your username or email.";
+    // Logging in without one is how the owner and staff do it.
+    if (view === "forgot" && !username) next.username = "Enter your username or email.";
     if (view === "form" && !password) next.password = "Enter your password.";
     return next;
   };
@@ -284,7 +300,9 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
     requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
 
   const applyFailure = (failure: AuthFailure) => {
-    setErrors({ [failure.field]: failure.message });
+    // A customer who missed the first field needs to hear about that, not only the password.
+    const missed = view === "form" && mode === "login" && !onlyPassword && !username && failure.field === "password";
+    setErrors({ [failure.field]: failure.message, ...(missed ? { username: "Customers: enter your username or email." } : null) });
     focusFirstError();
   };
 
@@ -408,7 +426,7 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
         title={copy.title}
         sub={copy.sub}
         onDone={onDone}
-        switcher={
+        switcher={staffLogIn ? undefined : (
           <div role="group" aria-label="Account" className="board-well flex rounded-full p-1">
             {(["signup", "login"] as const).map((m) => (
               <button
@@ -424,7 +442,7 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
               </button>
             ))}
           </div>
-        }
+        )}
       />
 
       <form
@@ -435,12 +453,12 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
         aria-describedby={errors.form ? ids.form : undefined}
         className="flex flex-col gap-5 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 sm:px-7 sm:pb-7"
       >
-        {view !== "reset" && (
+        {view !== "reset" && !staffLogIn && (
           <Field
             id={ids.username}
             label={signingUp ? "Username" : "Username or email"}
             error={errors.username}
-            hint={signingUp ? USERNAME_HINT : undefined}
+            hint={signingUp ? USERNAME_HINT : view === "form" ? "Owner and staff: leave this blank." : undefined}
           >
             <div className={`auth-input flex items-center ${errors.username ? "is-invalid" : ""}`}>
               {signingUp && (
@@ -511,10 +529,12 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
             <div className={`auth-input flex items-center ${errors.password ? "is-invalid" : ""}`}>
               <input
                 id={ids.password}
+                data-autofocus={staffLogIn || undefined}
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                autoComplete={signingUp || view === "reset" ? "new-password" : "current-password"}
+                // The counter's computer is shared, so its browser isn't asked to remember a staff password.
+                autoComplete={staffLogIn ? "off" : signingUp || view === "reset" ? "new-password" : "current-password"}
                 aria-invalid={!!errors.password}
                 aria-describedby={`${ids.password}-msg`}
                 className="h-full min-w-0 flex-1 bg-transparent pl-4 outline-none"
@@ -616,12 +636,28 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
               <button type="button" onClick={() => show("forgot")} className="min-h-11 font-semibold text-ink underline">
                 Forgot password?
               </button>
-              <p>
-                New here?{" "}
-                <button type="button" onClick={() => switchMode("signup")} className="min-h-11 font-semibold text-ink underline">
-                  Create an account
-                </button>
-              </p>
+              {staffLogIn ? (
+                <p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOnlyPassword(false);
+                      setErrors({});
+                      focusFirstField();
+                    }}
+                    className="min-h-11 font-semibold text-ink underline"
+                  >
+                    Use your username instead
+                  </button>
+                </p>
+              ) : (
+                <p>
+                  New here?{" "}
+                  <button type="button" onClick={() => switchMode("signup")} className="min-h-11 font-semibold text-ink underline">
+                    Create an account
+                  </button>
+                </p>
+              )}
             </>
           )}
         </div>

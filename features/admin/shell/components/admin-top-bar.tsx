@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, LogOut, Store } from "lucide-react";
+import { ChevronDown, KeyRound, LogOut, Store } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { StaffRole } from "@/features/admin/shell/session";
 import { Wordmark } from "@/features/shared/ui/wordmark";
@@ -14,13 +14,13 @@ import { initialsOf } from "@/features/shared/names/model";
 import { usePopoverOpen } from "@/features/shared/ui/use-popover-open";
 import { SHOP } from "@/lib/shop";
 
-type Props = { userId: string; username: string; fullName: string | null; role: StaffRole };
+type Props = { userId: string; username: string; fullName: string | null; role: StaffRole; /** An owner with no verified email can't reset a forgotten password. */ needsEmail: boolean };
 
 function initials(fullName: string | null, username: string) {
   return initialsOf(fullName) || (username[0] ?? "?").toUpperCase();
 }
 
-export function AdminTopBar({ userId, username, fullName, role }: Props) {
+export function AdminTopBar({ userId, username, fullName, role, needsEmail }: Props) {
   const [scrolled, setScrolled] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const router = useRouter();
@@ -89,6 +89,17 @@ export function AdminTopBar({ userId, username, fullName, role }: Props) {
           </span>
         </div>
         <div className="border-t border-line pt-1.5">
+          <Link
+            href="/admin/account"
+            onClick={() => menuRef.current?.hidePopover()}
+            className="press flex items-center gap-3 rounded-xl px-3 py-2.5 text-[0.9375rem] font-medium text-ink hover:bg-ground-2"
+          >
+            <KeyRound aria-hidden="true" className="size-[1.125rem] shrink-0 text-ink-2" />
+            <span>
+              {role === "owner" ? "Password and email" : "Password"}
+              {needsEmail && <span className="block text-[0.8125rem] font-normal text-ink-2">Add an email for password resets</span>}
+            </span>
+          </Link>
           <Link
             href="/"
             className="press flex items-center gap-3 rounded-xl px-3 py-2.5 text-[0.9375rem] font-medium text-ink hover:bg-ground-2"

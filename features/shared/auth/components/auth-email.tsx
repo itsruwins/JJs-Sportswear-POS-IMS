@@ -3,19 +3,34 @@
 import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, LoaderCircle } from "lucide-react";
-import { startEmailChange } from "@/features/customer/account/actions";
-import { focusFirstError } from "@/features/customer/account/focus-first-error";
-import { errorText, hint, label, sectionTitle } from "@/features/customer/account/reusable/account-reusable";
-import { checkEmailChange, type EmailDraft, type EmailErrors } from "@/features/customer/account/validation";
+import { focusFirstError } from "@/features/shared/ui/focus-first-error";
 import { CodeField, ResendCode } from "@/features/shared/auth/components/auth-code";
 import { CODE_MINUTES, CODE_PATTERN, describeCodeError } from "@/features/shared/auth/credentials";
+import { checkEmailChange, type EmailDraft, type EmailErrors, type EmailResult } from "@/features/shared/auth/validation";
 import { createClient } from "@/lib/supabase/client";
+
+const label = "text-[0.9375rem] font-semibold text-ink";
+const hint = "mt-1.5 text-[0.8125rem] leading-relaxed text-ink-2";
+const errorText = "mt-2 text-[0.875rem] font-semibold text-ink";
 
 const NO_ANSWER = "We couldn’t reach the shop’s server. Check your connection and try again.";
 const blank: EmailDraft = { email: "", password: "" };
 
-/** The account's email, and changing it: password first, then the code sent to the new one. */
-export function AccountEmail({ email, verified }: { email: string | null; verified: boolean }) {
+/**
+ * The account's email, and changing it: password first, then the code sent to the new one. `start`
+ * is the side's own action, and the three lines say what the email is for there.
+ */
+export function AuthEmail({
+  email,
+  verified,
+  start,
+  text,
+}: {
+  email: string | null;
+  verified: boolean;
+  start: (draft: EmailDraft) => Promise<EmailResult>;
+  text: { verified: string; missing: string; changed: string };
+}) {
   const router = useRouter();
   const ids = { email: useId(), password: useId() };
   const form = useRef<HTMLFormElement>(null);
@@ -49,7 +64,7 @@ export function AccountEmail({ email, verified }: { email: string | null; verifi
     if (Object.keys(found).length) return fail(found);
     setBusy(true);
     try {
-      const r = await startEmailChange(draft);
+      const r = await start(draft);
       // The code step has no email or password field, so any message goes above the buttons.
       if (!r.ok) return fail(step === "code" ? { form: Object.values(r.errors)[0] } : r.errors);
       setErrors({});
@@ -90,7 +105,7 @@ export function AccountEmail({ email, verified }: { email: string | null; verifi
 
   return (
     <section aria-labelledby="email-title">
-      <h2 id="email-title" className={sectionTitle}>
+      <h2 id="email-title" className="voice-display border-b border-line pb-3 text-[1.75rem]">
         Email
       </h2>
       {step === "closed" ? (
@@ -100,12 +115,12 @@ export function AccountEmail({ email, verified }: { email: string | null; verifi
             {done ? (
               <span className="inline-flex items-center gap-1.5 text-[0.9375rem] font-semibold text-ink">
                 <Check aria-hidden="true" className="size-4" />
-                Email changed. Order news goes here now.
+                {text.changed}
               </span>
             ) : verified ? (
-              "Verified. You can log in with it, and order news goes here."
+              text.verified
             ) : (
-              "Add an email to get order news and reset your password."
+              text.missing
             )}
           </p>
           <button

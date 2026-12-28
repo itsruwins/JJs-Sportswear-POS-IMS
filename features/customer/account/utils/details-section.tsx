@@ -6,7 +6,7 @@ import { checkDetails, type DetailsDraft, type DetailsErrors } from "@/features/
 import { NameFields } from "@/features/shared/names/components/name-fields";
 import { cleanName } from "@/features/shared/names/model";
 import {Props} from '../types/personal-type'
-import {focusFirstError} from '../focus-first-error'
+import {focusFirstError} from '@/features/shared/ui/focus-first-error'
 import { saveDetails } from "@/features/customer/account/actions";
 import {sectionTitle, label, hint, errorText} from '../reusable/account-reusable';
 import { Check, LoaderCircle } from "lucide-react";

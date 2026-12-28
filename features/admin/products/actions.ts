@@ -1,6 +1,6 @@
 "use server";
 
-import { ownerSession, requireStaff } from "@/features/admin/shell/session";
+import { ownerSession, requireReadyStaff } from "@/features/admin/shell/session";
 import { hasStockHistory } from "@/features/admin/stock/data";
 import {
   normalizeTags,
@@ -296,7 +296,7 @@ export async function setProductArchived(id: string, archived: boolean): Promise
 
 /** Owner only, and only for products that never held stock; everything else is archived instead. */
 export async function deleteProduct(id: string): Promise<ActionResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return fail("Only the owner can delete products. Archive it instead.");
   if (!UUID.test(id)) return fail("That product doesn’t exist.");
 

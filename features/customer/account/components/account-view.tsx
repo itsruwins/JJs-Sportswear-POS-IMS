@@ -2,7 +2,8 @@
 
 import { LogOutButton } from "@/features/customer/shell/components/log-out-button";
 import { PageHeader, pageShell } from "@/features/customer/shell/components/page-parts";
-import { AccountEmail } from "@/features/customer/account/components/account-email";
+import { startEmailChange } from "@/features/customer/account/actions";
+import { AuthEmail } from "@/features/shared/auth/components/auth-email";
 import {PhotoSection} from '../utils/photo-section';
 import {DetailsSection} from '../utils/details-section'
 import {Props} from '../types/personal-type'
@@ -15,7 +16,16 @@ export function AccountView(p: Props) {
       <div className="flex max-w-[40rem] flex-col gap-12">
         <PhotoSection {...p} />
         <DetailsSection {...p} />
-        <AccountEmail email={p.email} verified={p.emailVerified} />
+        <AuthEmail
+          email={p.email}
+          verified={p.emailVerified}
+          start={startEmailChange}
+          text={{
+            verified: "Verified. You can log in with it, and order news goes here.",
+            missing: "Add an email to get order news and reset your password.",
+            changed: "Email changed. Order news goes here now.",
+          }}
+        />
         <PasswordSection />
         <section aria-labelledby="leave-title">
           <h2 id="leave-title" className="sr-only">

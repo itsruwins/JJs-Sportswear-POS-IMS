@@ -1,26 +1,22 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient as createPlainClient } from "@supabase/supabase-js";
-import { describeSendError, usernameToEmail } from "@/features/shared/auth/credentials";
+import { beginEmailChange, checkCurrentPassword } from "@/features/shared/auth/current-password";
+import type { EmailDraft, EmailResult } from "@/features/shared/auth/validation";
 import {
   AVATAR_PATH,
   checkDetails,
-  checkEmailChange,
   checkPassword,
   type DetailsDraft,
   type DetailsErrors,
-  type EmailDraft,
-  type EmailErrors,
   type PasswordDraft,
   type PasswordErrors,
 } from "./validation";
-import { requireVerifiedCustomer, type CustomerProfile } from "@/features/customer/shell/session";
+import { requireVerifiedCustomer } from "@/features/customer/shell/session";
 import { nameToRow, toSuffix } from "@/features/shared/names/model";
 
 export type DetailsResult = { ok: true } | { ok: false; errors: DetailsErrors & { form?: string } };
 export type PasswordResult = { ok: true } | { ok: false; errors: PasswordErrors };
-export type EmailResult = { ok: true } | { ok: false; errors: EmailErrors };
 export type PhotoResult = { ok: true; url: string | null } | { ok: false; message: string };
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -49,35 +45,10 @@ export async function saveDetails(raw: DetailsDraft): Promise<DetailsResult> {
   return { ok: true };
 }
 
-/**
- * What's wrong with the password someone typed to confirm a change, or null when it's right.
- * Checked on a separate client that keeps no session, so a wrong guess can't touch their sign-in.
- */
-async function checkCurrentPassword(profile: CustomerProfile, password: string): Promise<{ mine: boolean; message: string } | null> {
-  const checker = createPlainClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
-  const email = profile.email_verified_at && profile.email ? profile.email : usernameToEmail(profile.username);
-  const { data, error } = await checker.auth.signInWithPassword({ email, password });
-  if (error?.status === 429) return { mine: false, message: "Too many tries. Wait a few minutes, then try again." };
-  if (error && !error.status) return { mine: false, message: "We couldn’t reach the shop’s server. Check your connection and try again." };
-  if (error || data.user?.id !== profile.id) return { mine: true, message: "That isn’t your current password." };
-  await checker.auth.signOut({ scope: "local" });
-  return null;
-}
-
-/** Sends a code to a new email, after checking the password. The email changes once the code is typed in. */
+/** Sends a code to a new email. The email changes once the code is typed in. */
 export async function startEmailChange(raw: EmailDraft): Promise<EmailResult> {
   const { supabase, profile } = await requireVerifiedCustomer();
-  const d = { email: text(raw?.email).trim().toLowerCase(), password: text(raw?.password) };
-  const errors = checkEmailChange(d, profile.email_verified_at ? profile.email : null);
-  if (Object.keys(errors).length) return { ok: false, errors };
-  const wrong = await checkCurrentPassword(profile, d.password);
-  if (wrong) return { ok: false, errors: wrong.mine ? { password: wrong.message } : { form: wrong.message } };
-  const { error } = await supabase.auth.updateUser({ email: d.email });
-  if (!error) return { ok: true };
-  const failure = describeSendError(error);
-  return { ok: false, errors: failure.field === "email" ? { email: failure.message } : { form: failure.message } };
+  return beginEmailChange(supabase, profile, raw);
 }
 
 /** A new password, after checking the current one. Stays signed in. */

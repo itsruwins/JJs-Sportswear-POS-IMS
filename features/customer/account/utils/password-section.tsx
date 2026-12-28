@@ -2,7 +2,7 @@
 
 import {  useId, useRef, useState } from "react";
 import { checkPassword, type PasswordDraft, type PasswordErrors } from "@/features/customer/account/validation";
-import {focusFirstError} from '../focus-first-error'
+import {focusFirstError} from '@/features/shared/ui/focus-first-error'
 import {sectionTitle, label, hint, errorText} from '../reusable/account-reusable';
 import { Check, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { changePassword } from "@/features/customer/account/actions";

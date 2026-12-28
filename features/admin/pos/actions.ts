@@ -1,8 +1,8 @@
 "use server";
 
 import { createClient as createPlainClient } from "@supabase/supabase-js";
-import { requireStaff } from "@/features/admin/shell/session";
-import { loginEmailFor } from "@/features/shared/auth/login-email";
+import { requireReadyStaff } from "@/features/admin/shell/session";
+import { matchStaffPassword } from "@/features/shared/auth/staff-login";
 import { fetchProviders } from "@/features/shared/payments/data";
 import { cleanReference, GCASH } from "@/features/shared/payments/model";
 import { geminiConfigured, GeminiError, readReceiptImage } from "@/features/admin/pos/gemini";
@@ -60,7 +60,7 @@ export async function createSale(
   /** The customer's counter ticket this sale pays, if it came from one. */
   ticketId: string | null = null,
 ): Promise<SaleResult> {
-  const { supabase } = await requireStaff();
+  const { supabase } = await requireReadyStaff();
 
   // Server actions take whatever a POST sends, so the shape is checked here too.
   const valid =
@@ -206,7 +206,7 @@ export async function createSale(
 
 /** Owner only: returns the pieces to stock and marks the sale void. */
 export async function voidSale(saleId: string, reason: string): Promise<VoidResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (profile.role !== "owner") return { ok: false, message: "Only the owner can void a sale." };
   if (typeof saleId !== "string" || !UUID.test(saleId) || typeof reason !== "string") {
     return { ok: false, message: "That sale doesn’t exist." };
@@ -238,7 +238,7 @@ const PHOTO_DAYS = 90;
  * reader, checks every field it returns, and logs the scan. Nothing is charged here.
  */
 export async function scanReceipt(form: FormData): Promise<ScanResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   const fail = (kind: ScanFailure, message: string): ScanResult => ({ ok: false, kind, message });
 
   const photo = form.get("photo");
@@ -308,7 +308,7 @@ export async function scanReceipt(form: FormData): Promise<ScanResult> {
 }
 
 /** The standing sale or custom-order payment already carrying this reference, so the cashier hears it before Charge. */
-async function takenBy(supabase: Awaited<ReturnType<typeof requireStaff>>["supabase"], provider: string, reference: string | null) {
+async function takenBy(supabase: Awaited<ReturnType<typeof requireReadyStaff>>["supabase"], provider: string, reference: string | null) {
   if (!reference) return null;
   const [sale, order] = await Promise.all([
     supabase
@@ -336,7 +336,7 @@ async function takenBy(supabase: Awaited<ReturnType<typeof requireStaff>>["supab
 }
 
 /** Each scan clears a few photos past their 90 days; the scan rows themselves stay. */
-async function deleteExpiredPhotos(supabase: Awaited<ReturnType<typeof requireStaff>>["supabase"]) {
+async function deleteExpiredPhotos(supabase: Awaited<ReturnType<typeof requireReadyStaff>>["supabase"]) {
   const cutoff = new Date(Date.now() - PHOTO_DAYS * 86_400_000).toISOString();
   const { data } = await supabase
     .from("receipt_scans")
@@ -365,14 +365,13 @@ export type OverrideRequest = {
   amount: number;
   receiptAmount: number | null;
   reason: string;
-  /** The owner's sign-in, when the cashier isn't the owner. */
-  username?: string;
+  /** The owner's password, when the cashier isn't the owner. */
   password?: string;
 };
 
 export type OverrideResult =
   | { ok: true; id: string; approver: string }
-  | { ok: false; field?: "username" | "password" | "reason" | "form"; message: string };
+  | { ok: false; field?: "password" | "reason" | "form"; message: string };
 
 /**
  * The owner approves an e-payment amount that differs from its receipt, for this cashier and this
@@ -380,7 +379,7 @@ export type OverrideResult =
  * checked on a separate client that keeps no session, and the approval is written as the owner.
  */
 export async function approveOverride(req: OverrideRequest): Promise<OverrideResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   const reason = typeof req?.reason === "string" ? req.reason.trim() : "";
   const reference = typeof req?.reference === "string" ? cleanReference(req.reference) : "";
   if (reason.length < 3) return { ok: false, field: "reason", message: "Say why the amount is different." };
@@ -410,24 +409,25 @@ export async function approveOverride(req: OverrideRequest): Promise<OverrideRes
     return { ok: true, id: (data as { id: string }).id, approver: profile.full_name?.trim() || `@${profile.username}` };
   }
 
-  const username = typeof req.username === "string" ? req.username.trim() : "";
-  const password = typeof req.password === "string" ? req.password : "";
-  if (!username) return { ok: false, field: "username", message: "Enter the owner’s username." };
+  const password = typeof req.password === "string" ? req.password.slice(0, 200) : "";
   if (!password) return { ok: false, field: "password", message: "Enter the owner’s password." };
+  // Counted with the log in's wrong tries: 5 lock this device for 15 minutes.
+  const match = await matchStaffPassword(password, true);
+  if (!match.ok) return { ok: false, field: "password", message: match.message };
 
   const owner = createPlainClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  const signIn = await owner.auth.signInWithPassword({ email: await loginEmailFor(username), password });
+  const signIn = await owner.auth.signInWithPassword({ email: match.email, password });
   if (signIn.error || !signIn.data.user) {
     if (signIn.error?.status === 429) return { ok: false, field: "form", message: "Too many tries. Wait a few minutes, then try again." };
     if (signIn.error && !signIn.error.status) return { ok: false, field: "form", message: "We couldn’t reach the server. Check the connection and try again." };
-    return { ok: false, field: "password", message: "That username and password don’t match." };
+    return { ok: false, field: "password", message: "That password has changed. The owner needs to log in to the admin once with their username." };
   }
   try {
     const { data: who } = await owner.from("profiles").select("role, username, full_name").eq("id", signIn.data.user.id).single();
     const p = who as { role: string; username: string; full_name: string | null } | null;
-    if (p?.role !== "owner") return { ok: false, field: "username", message: "Only the owner can approve this." };
+    if (p?.role !== "owner") return { ok: false, field: "password", message: "Only the owner can approve this." };
     const { data, error } = await owner.from("payment_overrides").insert(row).select("id").single();
     if (error || !data) return { ok: false, field: "form", message: overrideError(error?.code) };
     return { ok: true, id: (data as { id: string }).id, approver: p.full_name?.trim() || `@${p.username}` };
@@ -482,7 +482,7 @@ type TicketRow = {
 
 /** Looks up a ticket by its code (typed, scanned, or read off the customer's phone), of either kind. */
 export async function loadTicket(input: string): Promise<LoadTicketResult> {
-  const { supabase } = await requireStaff();
+  const { supabase } = await requireReadyStaff();
   const code = typeof input === "string" ? normalizeTicketCode(input) : null;
   if (!code) return { ok: false, message: "That isn’t a ticket code. Codes look like JJ-7K3QM." };
 

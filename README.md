@@ -42,6 +42,7 @@ A web-based point-of-sale and inventory management system for **J&J Crafts & Spo
 
 | Area | What it does |
 | --- | --- |
+| **Log in** | Owner and staff log in with only a password, at least 12 characters and used by no one else on the team. The first time, they log in with their username and choose it. 5 wrong tries lock that device (or, if it never logged in to the admin before, that internet connection) for 15 minutes; logging in with a username still works. The admin logs out after an hour without activity. Staff who forget get a one-time code from the owner (**Staff → Reset password**); the owner gets one by email, once they add one under **Password and email**. |
 | **Point of sale** | Ring up sales by size and color. Take cash, e-payments (GCash, Maya, banks) or a split, with change worked out. Load customer tickets by code or QR scan. |
 | **Receipt scanning** | Photograph an e-payment receipt and Google Gemini reads the reference number, amount and date. The cashier checks the result; duplicate references and amount mismatches are blocked unless the owner overrides with a reason. |
 | **Sales** | Receipts, reprints (A4 and thermal) and voids. |
@@ -125,7 +126,7 @@ GEMINI_API_KEY=
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Your Supabase project URL. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Your Supabase publishable (anon) key. |
-| `SUPABASE_SECRET_KEY` | Yes | Finds the email behind a username when someone logs in, and reads the order emails to send. It skips every access rule, so it stays on the server: never give it a `NEXT_PUBLIC_` name. |
+| `SUPABASE_SECRET_KEY` | Yes | Finds the account behind a username or a staff password when someone logs in, resets staff passwords, and reads the order emails to send. Without it, owner and staff can't choose the password the admin asks for, so nobody gets in. It skips every access rule, so it stays on the server: never give it a `NEXT_PUBLIC_` name. |
 | `GMAIL_USER` | For order emails | The Gmail address that sends them. |
 | `GMAIL_APP_PASSWORD` | For order emails | An app password for that Gmail (Google Account → Security → App passwords). Changing the Gmail's password cancels it. |
 | `SITE_URL` | No | Where the emails' buttons go. Defaults to the live site. |
@@ -170,7 +171,7 @@ curl -X POST http://localhost:3000/api/emails/send
 
 ### Seed and maintenance scripts
 
-These are in [`supabase/seed`](supabase/seed). The Node scripts sign in as the owner (they ask for the username and password in the terminal) and do nothing until you confirm.
+These are in [`supabase/seed`](supabase/seed). The Node scripts sign in as the owner (they ask for the username, or the email if one was added, and the password in the terminal) and do nothing until you confirm.
 
 | File | What it does |
 | --- | --- |

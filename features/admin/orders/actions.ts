@@ -2,7 +2,7 @@
 
 import { sendOrderEmailsSoon } from "@/features/shared/email/send";
 import { PRODUCTION_MIGRATION, STEPS, type OrderStatus, type Step } from "./data";
-import { ownerSession, requireStaff } from "@/features/admin/shell/session";
+import { ownerSession, requireReadyStaff } from "@/features/admin/shell/session";
 import { fetchCatalog } from "@/features/shared/catalog/catalog";
 import { DEADLINES_MIGRATION, EXTRA_DAYS, type OrderKind } from "@/features/shared/orders/model";
 
@@ -122,7 +122,7 @@ export async function backToProduction(id: string, reason: string): Promise<Orde
 
 /** Hands a ready order over. Staff can do this for checked-out orders; the owner for any order. */
 export async function completeOrder(id: string): Promise<OrderResult> {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireReadyStaff();
   if (!validId(id)) return { ok: false, message: "That order doesn’t exist." };
   const { error } = await supabase.rpc("hand_over_order", { p_order_id: id });
   // Before the deadlines update: the owner completes it as always.

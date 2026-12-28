@@ -4,7 +4,7 @@ import { useId, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
-import { focusFirstError } from "@/features/customer/account/focus-first-error";
+import { focusFirstError } from "@/features/shared/ui/focus-first-error";
 import { LogOutButton } from "@/features/customer/shell/components/log-out-button";
 import type { AccountGate } from "@/features/customer/shell/session";
 import { CodeField, ResendCode } from "@/features/shared/auth/components/auth-code";

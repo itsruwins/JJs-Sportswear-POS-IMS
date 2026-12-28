@@ -832,12 +832,11 @@ function OwnerApproval({
   receiptAmount: number;
   amount: number;
   canAsk: boolean;
-  onAsk: (form: { reason: string; username?: string; password?: string }) => Promise<Awaited<ReturnType<typeof approveOverride>>>;
+  onAsk: (form: { reason: string; password?: string }) => Promise<Awaited<ReturnType<typeof approveOverride>>>;
   onClear: () => void;
 }) {
-  const ids = { user: useId(), pass: useId(), reason: useId() };
+  const ids = { pass: useId(), reason: useId() };
   const [open, setOpen] = useState(false);
-  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -874,7 +873,7 @@ function OwnerApproval({
     setBusy(true);
     setError(null);
     try {
-      const r = await onAsk(isOwner ? { reason } : { reason, username, password });
+      const r = await onAsk(isOwner ? { reason } : { reason, password });
       if (!r.ok) setError({ field: r.field, message: r.message });
     } catch {
       setError({ message: "We couldn’t reach the server. Check the connection and try again." });
@@ -901,39 +900,22 @@ function OwnerApproval({
       </p>
       <p className="mt-1 text-[0.875rem] leading-snug text-ink-2">
         <span className="tabular">{formatPeso(receiptAmount)}</span> on the receipt, <span className="tabular">{formatPeso(amount)}</span> taken.{" "}
-        {isOwner ? "Say why, for the record." : "Hand the device to the owner to sign in here; you stay signed in."}
+        {isOwner ? "Say why, for the record." : "Hand the device to the owner for their password; you stay logged in."}
       </p>
       {!isOwner && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor={ids.user} className="text-[0.8125rem] font-semibold text-ink">
-              Owner’s username
-            </label>
-            <input
-              id={ids.user}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              onKeyDown={enter}
-              className={`auth-input mt-1 bg-ground px-3.5 text-[1rem] ${ring("username")}`}
-            />
-          </div>
-          <div>
-            <label htmlFor={ids.pass} className="text-[0.8125rem] font-semibold text-ink">
-              Password
-            </label>
-            <input
-              id={ids.pass}
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={enter}
-              className={`auth-input mt-1 bg-ground px-3.5 text-[1rem] ${ring("password")}`}
-            />
-          </div>
+        <div className="mt-3">
+          <label htmlFor={ids.pass} className="text-[0.8125rem] font-semibold text-ink">
+            Owner’s password
+          </label>
+          <input
+            id={ids.pass}
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={enter}
+            className={`auth-input mt-1 bg-ground px-3.5 text-[1rem] ${ring("password")}`}
+          />
         </div>
       )}
       <label htmlFor={ids.reason} className="mt-3 block text-[0.8125rem] font-semibold text-ink">
