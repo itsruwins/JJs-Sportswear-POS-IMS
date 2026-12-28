@@ -1,5 +1,6 @@
 "use server";
 
+import { sendOrderEmailsSoon } from "@/features/shared/email/send";
 import { DEADLINES_MIGRATION } from "@/features/shared/orders/model";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { COUNTER_MIGRATION, PAYMENTS_MIGRATION, type RefundMethod } from "./data";
@@ -97,6 +98,7 @@ export async function recordPayment(
   // A walk-in (counter order) has no account to tell.
   const { data: order } = await supabase.from("custom_orders").select("customer_id").eq("id", orderId).maybeSingle<{ customer_id: string | null }>();
   const told = order?.customer_id ? " The customer has been told." : "";
+  sendOrderEmailsSoon();
   return { ok: true, message: `${formatPeso(value)} recorded.${told}`, id: (data as { id?: string } | null)?.id };
 }
 
@@ -109,6 +111,7 @@ export async function verifyPayment(id: string, received: number): Promise<PayRe
   const { error } = await supabase.rpc("accept_payment", { p_payment_id: id, p_received: value });
   if (error?.code === "PGRST202") return { ok: false, message: `Checking receipts needs the latest database update (${DEADLINES_MIGRATION}).` };
   if (error) return explain(error, "We couldn’t verify the payment. Try again.");
+  sendOrderEmailsSoon();
   return { ok: true, message: `${formatPeso(value)} verified. The customer has been told.` };
 }
 
@@ -119,6 +122,7 @@ export async function rejectPayment(id: string, reason: string): Promise<PayResu
   if (why.length < 3) return { ok: false, message: "Tell the customer why the payment was rejected." };
   const { error } = await supabase.rpc("reject_payment", { p_payment_id: id, p_reason: why });
   if (error) return explain(error, "We couldn’t reject the payment. Try again.");
+  sendOrderEmailsSoon();
   return { ok: true, message: "Payment rejected. The customer sees your reason." };
 }
 

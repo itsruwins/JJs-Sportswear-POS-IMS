@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AccountVerify } from "@/features/customer/account/components/account-verify";
 import { ChatWidget } from "@/features/customer/chat/components/chat-widget";
 import { CustomerDock } from "@/features/customer/shell/components/customer-dock";
 import { CustomerTopBar } from "@/features/customer/shell/components/customer-top-bar";
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
 
 export default async function CustomerLayout({ children }: { children: React.ReactNode }) {
   const viewer = await getViewer();
-  const { supabase, profile } = viewer;
+  const { supabase, profile, gate } = viewer;
 
   // Visitors (and staff having a look) get the shop and the cart under the landing page's bar.
   // Every other page here calls requireCustomer, which sends them to log in.
@@ -35,6 +36,18 @@ export default async function CustomerLayout({ children }: { children: React.Rea
         </main>
         <SiteFooter />
       </AuthProvider>
+    );
+  }
+
+  // Nothing in the account opens until its email is verified and the Terms are agreed to. The page
+  // they asked for keeps its address, and shows once that's done.
+  if (gate) {
+    return (
+      <>
+        <SkipLink />
+        {/* A new state starts the step over: a code was sent, or only the Terms are left. */}
+        <AccountVerify key={`${gate.needsEmail}-${gate.needsTerms}-${gate.pendingEmail}`} username={profile.username} email={profile.email} gate={gate} />
+      </>
     );
   }
 

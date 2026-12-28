@@ -11,11 +11,11 @@ import { saveDetails } from "@/features/customer/account/actions";
 import {sectionTitle, label, hint, errorText} from '../reusable/account-reusable';
 import { Check, LoaderCircle } from "lucide-react";
 
-export function DetailsSection({ username, name, phone, email }: Props) {
+export function DetailsSection({ username, name, phone }: Props) {
     const router = useRouter();
-    const ids = { phone: useId(), email: useId() };
+    const ids = { phone: useId() };
     const form = useRef<HTMLFormElement>(null);
-    const [saved, setSaved] = useState<DetailsDraft>({ ...name, phone: phone ?? "", email: email ?? "" });
+    const [saved, setSaved] = useState<DetailsDraft>({ ...name, phone: phone ?? "" });
     const [draft, setDraft] = useState<DetailsDraft>(saved);
     const [errors, setErrors] = useState<DetailsErrors & { form?: string }>({});
     const [busy, setBusy] = useState(false);
@@ -50,14 +50,14 @@ export function DetailsSection({ username, name, phone, email }: Props) {
         return focusFirstError(form.current);
       }
       // The name as the database stores it (title-cased, spaces tidied).
-      const next = { ...cleanName(draft), phone: draft.phone.trim(), email: draft.email.trim().toLowerCase() };
+      const next = { ...cleanName(draft), phone: draft.phone.trim() };
       setSaved(next);
       setDraft(next);
       setDone(true);
       router.refresh();
     };
   
-    const field = (key: "phone" | "email") => ({
+    const field = (key: "phone") => ({
       "aria-invalid": Boolean(errors[key]) || undefined,
       "aria-describedby": `${ids[key]}-msg`,
       className: `auth-input mt-2 px-4 ${errors[key] ? "is-error" : ""}`,
@@ -80,7 +80,7 @@ export function DetailsSection({ username, name, phone, email }: Props) {
           <div>
             <p className={label}>Username</p>
             <p className="mt-2 text-[1rem] text-ink">@{username}</p>
-            <p className={hint}>You log in with this. It can’t be changed.</p>
+            <p className={hint}>You can log in with this. It can’t be changed.</p>
           </div>
           <div className="flex flex-col gap-4">
             {!saved.lastName && (
@@ -108,26 +108,6 @@ export function DetailsSection({ username, name, phone, email }: Props) {
             />
             <p id={`${ids.phone}-msg`} className={errors.phone ? errorText : hint}>
               {errors.phone ?? "So the shop can call you about an order."}
-            </p>
-          </div>
-          <div>
-            <label htmlFor={ids.email} className={label}>
-              Email <span className="font-normal text-ink-2">(optional)</span>
-            </label>
-            <input
-              id={ids.email}
-              type="email"
-              inputMode="email"
-              value={draft.email}
-              onChange={(e) => patch({ email: e.target.value })}
-              maxLength={254}
-              autoComplete="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              {...field("email")}
-            />
-            <p id={`${ids.email}-msg`} className={errors.email ? errorText : hint}>
-              {errors.email ?? "Only for reaching you. You log in with your username."}
             </p>
           </div>
           {errors.form && (

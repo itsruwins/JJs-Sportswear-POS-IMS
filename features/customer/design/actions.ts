@@ -5,7 +5,7 @@ import { manilaDay } from "./data";
 import { buildPrompt, buildRefinePrompt, cleanPicks, DESIGNS_PER_DAY, garmentShape, type DesignPicks } from "./model";
 import { FluxError, fluxConfigured, fluxGenerate } from "./flux";
 import { blankImage } from "./blanks";
-import { requireCustomer } from "@/features/customer/shell/session";
+import { requireVerifiedCustomer } from "@/features/customer/shell/session";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** FLUX fetches reference images itself, so they get short-lived links. */
@@ -29,7 +29,7 @@ async function make(
   parentId: string | null,
 ): Promise<DesignResult> {
   if (!fluxConfigured()) return { ok: false, message: OFF_MESSAGE };
-  const { supabase, profile } = await requireCustomer();
+  const { supabase, profile } = await requireVerifiedCustomer();
 
   // The database enforces the limit too; checking first spares a paid generation.
   const { count } = await supabase
@@ -72,7 +72,7 @@ async function make(
 }
 
 export async function generateDesign(rawPicks: DesignPicks): Promise<DesignResult> {
-  const { profile } = await requireCustomer();
+  const { profile } = await requireVerifiedCustomer();
   const picks = cleanPicks(rawPicks, profile.id);
   if (!picks) return { ok: false, message: "Pick a garment, a sport, a style, and at least one color." };
   // The shape's white blank goes first so every design keeps the shop's cut; then the logo.
@@ -86,7 +86,7 @@ export async function refineDesign(parentId: string, change: string): Promise<De
   if (typeof parentId !== "string" || !UUID.test(parentId)) return { ok: false, message: "That design doesn’t exist anymore." };
   const text = typeof change === "string" ? change.replace(/\s+/g, " ").trim().slice(0, 200) : "";
   if (text.length < 3) return { ok: false, message: "Say what to change, like “make the stripes thinner”." };
-  const { supabase, profile } = await requireCustomer();
+  const { supabase, profile } = await requireVerifiedCustomer();
   const { data: parent } = await supabase
     .from("ai_designs")
     .select("id, generated_image_url, details")

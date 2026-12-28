@@ -1,5 +1,6 @@
 "use server";
 
+import { sendOrderEmailsSoon } from "@/features/shared/email/send";
 import { PRODUCTION_MIGRATION, STEPS, type OrderStatus, type Step } from "./data";
 import { ownerSession, requireStaff } from "@/features/admin/shell/session";
 import { fetchCatalog } from "@/features/shared/catalog/catalog";
@@ -68,6 +69,7 @@ async function move(id: string, from: OrderStatus, patch: Record<string, unknown
   const { data, error } = await supabase.from("custom_orders").update(patch).eq("id", id).eq("status", from).select("id");
   if (error) return explain(error, fallback);
   if (!data?.length) return { ok: false, message: "The order changed since this page loaded. The page now shows the latest.", stale: true };
+  sendOrderEmailsSoon();
   return { ok: true };
 }
 
@@ -89,6 +91,7 @@ export async function acceptOrder(id: string, total: number): Promise<OrderResul
   const { error } = await session.supabase.rpc("accept_custom_order", { p_order_id: id, p_total: p });
   if (error?.code === "PGRST202") return { ok: false, message: `Accepting orders needs the latest database update (${DEADLINES_MIGRATION}).` };
   if (error) return explain(error, "We couldn’t accept the order. Try again.");
+  sendOrderEmailsSoon();
   return { ok: true, message: "Order accepted. The customer has 5 days to pay at least half." };
 }
 
@@ -190,6 +193,7 @@ export async function cancelOrder(id: string, reason: string): Promise<OrderResu
   if (why.length < 3) return { ok: false, message: "Say why the order is cancelled." };
   const { error } = await supabase.rpc("cancel_custom_order", { p_order_id: id, p_reason: why });
   if (error) return explain(error, "We couldn’t cancel the order. Try again.");
+  sendOrderEmailsSoon();
   return { ok: true, message: "Order cancelled. The customer has been told." };
 }
 

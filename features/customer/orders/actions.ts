@@ -6,7 +6,7 @@ import { formatPeso } from "@/features/shared/catalog/catalog";
 import { MAX_REFERENCES, moneyOf, canPay, payChoices, type MyPayment, type OrderLine, type OrderStatus } from "./model";
 import { fetchProviders } from "@/features/shared/payments/data";
 import { cleanReference, referenceFits, referenceLength } from "@/features/shared/payments/model";
-import { requireCustomer } from "@/features/customer/shell/session";
+import { requireVerifiedCustomer } from "@/features/customer/shell/session";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const textOf = (s: unknown, max: number) => (typeof s === "string" ? s.trim().slice(0, max) : "");
@@ -62,7 +62,7 @@ function args(uid: string, p: RequestPayload) {
 }
 
 export async function submitRequest(payload: RequestPayload): Promise<RequestResult> {
-  const { supabase, profile } = await requireCustomer();
+  const { supabase, profile } = await requireVerifiedCustomer();
   const { data, error } = await supabase.rpc("submit_custom_order", args(profile.id, payload));
   if (error || !data) return explain(error);
   revalidatePath("/orders");
@@ -71,7 +71,7 @@ export async function submitRequest(payload: RequestPayload): Promise<RequestRes
 
 export async function updateRequest(orderId: string, payload: RequestPayload): Promise<RequestResult> {
   if (typeof orderId !== "string" || !UUID.test(orderId)) return { ok: false, message: "That order doesn’t exist anymore." };
-  const { supabase, profile } = await requireCustomer();
+  const { supabase, profile } = await requireVerifiedCustomer();
   const { error } = await supabase.rpc("update_custom_order", { p_order_id: orderId, ...args(profile.id, payload) });
   if (error) return explain(error);
   revalidatePath("/orders");
@@ -81,7 +81,7 @@ export async function updateRequest(orderId: string, payload: RequestPayload): P
 
 export async function cancelRequest(orderId: string, reason: string): Promise<RequestResult> {
   if (typeof orderId !== "string" || !UUID.test(orderId)) return { ok: false, message: "That order doesn’t exist anymore." };
-  const { supabase } = await requireCustomer();
+  const { supabase } = await requireVerifiedCustomer();
   const { error } = await supabase.rpc("cancel_custom_order", { p_order_id: orderId, p_reason: textOf(reason, 300) || null });
   if (error) return explain(error);
   revalidatePath("/orders");
@@ -101,7 +101,7 @@ export type PayResult = { ok: true } | { ok: false; message: string; field?: "am
  */
 export async function submitPayment(orderId: string, amount: number, provider: string, reference: string, proofPath: string): Promise<PayResult> {
   if (typeof orderId !== "string" || !UUID.test(orderId)) return { ok: false, message: "That order doesn’t exist anymore." };
-  const { supabase, profile } = await requireCustomer();
+  const { supabase, profile } = await requireVerifiedCustomer();
 
   // Only a provider the shop takes online, and a reference in that provider's form.
   const { providers } = await fetchProviders(supabase);

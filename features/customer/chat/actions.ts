@@ -1,7 +1,7 @@
 "use server";
 
 import { CHAT_PHOTO_PATH, CHAT_PHOTOS_MIGRATION, MESSAGE_MAX } from "./data";
-import { requireCustomer } from "@/features/customer/shell/session";
+import { requireVerifiedCustomer } from "@/features/customer/shell/session";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -9,7 +9,7 @@ export type ChatResult = { ok: true } | { ok: false; message: string };
 
 /** The customer writes to the shop (every owner reads it), optionally about one of their orders, with an optional photo. */
 export async function sendChatMessage(text: string, orderId: string | null, photoPath: string | null): Promise<ChatResult> {
-  const { supabase, profile } = await requireCustomer();
+  const { supabase, profile } = await requireVerifiedCustomer();
   const message = typeof text === "string" ? text.trim() : "";
   const photo = typeof photoPath === "string" && photoPath ? photoPath : null;
   if (!message && !photo) return { ok: false, message: "Write a message or add a photo first." };
@@ -31,7 +31,7 @@ export async function sendChatMessage(text: string, orderId: string | null, phot
 
 /** Opening the chat reads the shop's messages, and clears the customer's chat alerts. */
 export async function markChatRead(): Promise<ChatResult> {
-  const { supabase, profile } = await requireCustomer();
+  const { supabase, profile } = await requireVerifiedCustomer();
   const [msgs, alerts] = await Promise.all([
     supabase.from("chat_messages").update({ is_read: true }).eq("receiver_id", profile.id).eq("is_read", false),
     supabase.from("notifications").update({ is_read: true }).eq("user_id", profile.id).eq("type", "chat").eq("is_read", false),

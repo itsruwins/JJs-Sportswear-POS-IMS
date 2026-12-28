@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/design": ["./public/design-blanks/**/*"],
   },
+  // The dev terminal prints server actions with what was sent to them, which includes typed passwords.
+  logging: { serverFunctions: false },
   experimental: {
     serverActions: {
       // Receipt photos for the POS reader (shrunk to 1800px in the browser; the action allows 4 MB).

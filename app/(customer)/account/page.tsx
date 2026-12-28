@@ -23,6 +23,7 @@ export default async function AccountPage() {
       name={profile.first_name || profile.last_name ? nameFromRow(profile) : splitName(profile.full_name ?? "")}
       phone={profile.phone}
       email={profile.email}
+      emailVerified={Boolean(profile.email_verified_at)}
       avatarUrl={profile.avatar_url}
       joined={joined}
     />

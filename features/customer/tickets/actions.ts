@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
-import { requireCustomer } from "@/features/customer/shell/session";
+import { requireVerifiedCustomer } from "@/features/customer/shell/session";
 import { DESIGN_TICKETS_MIGRATION, ROSTER_MAX, TEAM_NAME_MAX, TICKETS_MIGRATION } from "@/features/shared/tickets/model";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +26,7 @@ export type TeamDetails = { team: string; neededBy: string; roster: string };
 
 /** Saves the optional team details on an open design ticket; blank fields are cleared. */
 export async function setTicketDetails(ticketId: string, details: TeamDetails): Promise<TicketResult> {
-  const { supabase } = await requireCustomer();
+  const { supabase } = await requireVerifiedCustomer();
   if (typeof ticketId !== "string" || !UUID.test(ticketId)) return { ok: false, message: "That ticket doesn’t exist anymore." };
   const team = String(details?.team ?? "").trim();
   const roster = String(details?.roster ?? "").trim();
@@ -54,7 +54,7 @@ export async function setTicketDetails(ticketId: string, details: TeamDetails): 
  * the cart to change them; "stay" keeps the customer on the ticket, now cancelled.
  */
 export async function returnTicket(ticketId: string, then: "cart" | "stay"): Promise<TicketResult> {
-  const { supabase } = await requireCustomer();
+  const { supabase } = await requireVerifiedCustomer();
   if (typeof ticketId !== "string" || !UUID.test(ticketId)) return { ok: false, message: "That ticket doesn’t exist anymore." };
   const { error } = await supabase.rpc("return_counter_ticket", { p_ticket_id: ticketId });
   if (error) {

@@ -26,7 +26,7 @@ Design it. Track it. Wear it. One place covers the whole journey of a custom tea
 
 - The current custom-order process is manual: confirm the details, check materials (fabric, ink, shirts), finalize the design, collect at least 50% down payment, print, cut, sew, inspect (reprint if defective), fold and pack, record in the logbook, collect the balance, and release for pickup or delivery.
 - Payments are cash or GCash. GCash payments carry a reference number and a screenshot that staff verify.
-- Accounts use a unique username, not an email. Email is optional (contact and recovery only).
+- Accounts have a unique username and a verified email, one account per email. Customers log in with either. Nothing in an account opens until the email is verified with a code and the Terms are agreed to. Owner and staff accounts use only a username.
 - Roles: customer, staff, owner.
 
 ## Capabilities and Constraints

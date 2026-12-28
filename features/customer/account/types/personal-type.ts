@@ -8,6 +8,8 @@ export type Props = {
     name: NameParts;
     phone: string | null;
     email: string | null;
+    /** False only on a database without the verified-accounts update. */
+    emailVerified: boolean;
     avatarUrl: string | null;
     joined: string;
   };

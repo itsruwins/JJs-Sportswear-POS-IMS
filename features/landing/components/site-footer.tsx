@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AuthButton } from "@/features/shared/auth/components/auth-provider";
 import { ThemeButton } from "@/features/shared/ui/theme-button";
 import { Wordmark } from "@/features/shared/ui/wordmark";
+import { TERMS_PATH } from "@/features/shared/terms/model";
 import { SHOP } from "@/lib/shop";
 
 const SHOP_DETAILS: { label: string; value: string; href?: string }[] = [
@@ -16,6 +17,7 @@ const LINKS = [
   { href: "/shop", label: "Shop" },
   { href: "/#orders", label: "Custom orders" },
   { href: "/#studio", label: "AI studio" },
+  { href: TERMS_PATH, label: "Terms" },
 ];
 
 const link = "inline-flex min-h-11 items-center text-ink-2 transition-colors hover:text-ink hover:underline";

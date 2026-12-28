@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "roboto",
+        "createdAt": "2026-12-28T13:07:31.457Z",
+        "reason": "Claude's call: only the email templates use it. Mail apps don't load web fonts like Archivo, so emails need a system font stack"
+      }
+    ]
+  }
+}

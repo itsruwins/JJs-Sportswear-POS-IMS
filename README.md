@@ -36,7 +36,7 @@ A web-based point-of-sale and inventory management system for **J&J Crafts & Spo
 | **AI design studio** | Describe a jersey in plain words and get a design on a garment blank (FLUX.2 by Black Forest Labs). Saved designs can be attached to a custom order. |
 | **Custom orders** | Request team kits with sizes, names and numbers; pay at least half within 5 days, online or at the shop, and the balance at pickup; follow each status change and production step (printing, cutting, sewing, inspection, packing). |
 | **Chat** | Message the shop, photos included. |
-| **Account** | Sign up with a username (email optional), edit profile details and photo, change password. |
+| **Account** | Sign up with a username and an email confirmed by a 6-digit code, log in with either, edit details and photo, change email or password, reset a forgotten password by email. |
 
 ### For staff and the owner (`/admin`)
 
@@ -103,6 +103,14 @@ Create a `.env.local` file in the project root. `.env*` files are git-ignored, s
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 
+# Username log in for verified accounts, and order emails (Project Settings → API Keys → Secret keys)
+SUPABASE_SECRET_KEY=
+
+# Order emails, through the shop's Gmail (an app password, not the Gmail's own password)
+GMAIL_USER=
+GMAIL_APP_PASSWORD=
+# SITE_URL=http://localhost:3000   # where the emails' buttons go; defaults to the live site
+
 # Optional: AI design studio (Black Forest Labs)
 BFL_API_KEY=
 # BFL_MODEL=flux-2-pro
@@ -117,13 +125,17 @@ GEMINI_API_KEY=
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Your Supabase project URL. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Your Supabase publishable (anon) key. |
+| `SUPABASE_SECRET_KEY` | Yes | Finds the email behind a username when someone logs in, and reads the order emails to send. It skips every access rule, so it stays on the server: never give it a `NEXT_PUBLIC_` name. |
+| `GMAIL_USER` | For order emails | The Gmail address that sends them. |
+| `GMAIL_APP_PASSWORD` | For order emails | An app password for that Gmail (Google Account → Security → App passwords). Changing the Gmail's password cancels it. |
+| `SITE_URL` | No | Where the emails' buttons go. Defaults to the live site. |
 | `BFL_API_KEY` | No | Turns on the AI design studio. Without it the studio shows as not connected. |
 | `BFL_MODEL` | No | FLUX endpoint. Defaults to `flux-2-pro`. |
 | `GEMINI_API_KEY` | No | Turns on receipt scanning at the POS. Without it cashiers type the reference and amount by hand. |
 | `GEMINI_MODEL` | No | Main receipt reader. Defaults to `gemini-3.8-flash`. |
 | `GEMINI_FALLBACK_MODEL` | No | Model tried when the main one is busy or slow. Defaults to `gemini-3.5-flash-lite`; `none` turns it off. |
 
-The AI keys are only read on the server and never reach the browser. The app needs no Supabase service-role key.
+The secret, Gmail and AI keys are only read on the server and never reach the browser.
 
 ---
 
@@ -131,7 +143,10 @@ The AI keys are only read on the server and never reach the browser. The app nee
 
 The full schema (tables, RLS policies, RPC functions, storage buckets and realtime) is in [`supabase/migrations`](supabase/migrations).
 
-1. **Turn off email confirmation.** In Supabase, go to **Authentication → Sign In / Providers → Email** and turn off **Confirm email**. Accounts use usernames; the app signs users up with a placeholder email made from the username.
+1. **Turn off email confirmation.** In Supabase, go to **Authentication → Sign In / Providers → Email** and turn off **Confirm email**. Accounts start with a placeholder email made from the username; the customer then verifies their own with a code.
+   - Keep **Secure email change** off too. Otherwise Supabase also sends a code to the placeholder, which nobody can open.
+   - Set **Email OTP length** to 6 and **Email OTP expiration** to 600 seconds.
+   - Set up custom SMTP (**Authentication → Emails → SMTP Settings**), and paste [`supabase/templates`](supabase/templates) into the **Change email address** and **Reset password** templates.
 2. **Run the migrations in order.** Either paste each file from `supabase/migrations/` into the Supabase **SQL Editor** in filename order (oldest first), or use the [Supabase CLI](https://supabase.com/docs/guides/cli):
    ```bash
    supabase link --project-ref <your-project-ref>
@@ -146,6 +161,12 @@ The full schema (tables, RLS policies, RPC functions, storage buckets and realti
 Payment deadlines run as a scheduled job (`order-deadlines`, every 5 minutes) that `20261102000000_order_deadlines.sql` creates with Supabase's `pg_cron` extension.
 
 [`supabase/launch`](supabase/launch) holds files to run by hand on the day a release goes live, after the new site is up. They are kept out of `migrations` so they can't run early with the others.
+
+Order emails wait in the `email_outbox` table. The app sends them as soon as staff act on an order; on the live site a job (`order-emails`, once a minute, from the launch files) also sends reminders and anything that failed. To send what's waiting on your own computer:
+
+```bash
+curl -X POST http://localhost:3000/api/emails/send
+```
 
 ### Seed and maintenance scripts
 
@@ -183,10 +204,12 @@ features/
   admin/<feature>/       Admin-only features (shell/ = dock, top bar, nav, session)
   customer/<feature>/    Customer-only features
   landing/               The public home page
-  shared/                Used by both sides: ui, auth, catalog, chat, orders, payments, photos, tickets
+  shared/                Used by both sides: ui, auth, catalog, chat, email, orders, payments, photos, terms, tickets
 lib/                     App-wide plumbing: Supabase clients, theme, paths, shop details
 supabase/
   migrations/            Database schema, in order
+  launch/                Run by hand on release day
+  templates/             Email texts to paste into Supabase
   seed/                  Seed and maintenance scripts
 public/                  Brand assets, garment blanks, landing images
 docs/                    Feature plans and project documents

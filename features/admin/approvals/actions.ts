@@ -2,6 +2,7 @@
 
 import { ownerSession } from "@/features/admin/shell/session";
 import type { OrderResult } from "@/features/admin/orders/actions";
+import { sendOrderEmailsSoon } from "@/features/shared/email/send";
 import { PAY_DAYS, SHOP_ORDERS_MIGRATION, SHOP_ORDER_TEXT, type ShopOrderStatus } from "@/features/shared/orders/model";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,6 +32,7 @@ export async function approveOrder(id: string): Promise<OrderResult> {
   if (!validId(id)) return GONE;
   const { data, error } = await session.supabase.rpc("approve_shop_order", { p_order_id: id });
   if (error) return explain(error, "We couldn’t approve the order. Try again.");
+  sendOrderEmailsSoon();
   return { ok: true, message: `Order approved. The customer has ticket ${data} and ${PAY_DAYS} days to pay at least half.` };
 }
 
@@ -43,5 +45,6 @@ export async function rejectOrder(id: string, reason: string): Promise<OrderResu
   if (text.length < 3) return { ok: false, message: "Write a short reason. The customer sees it." };
   const { error } = await session.supabase.rpc("reject_shop_order", { p_order_id: id, p_reason: text });
   if (error) return explain(error, "We couldn’t reject the order. Try again.");
+  sendOrderEmailsSoon();
   return { ok: true, message: "Order rejected. The customer has been told why." };
 }

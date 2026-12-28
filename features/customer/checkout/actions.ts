@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
-import { requireCustomer } from "@/features/customer/shell/session";
+import { requireVerifiedCustomer } from "@/features/customer/shell/session";
 import { MAX_WAITING, SHOP_ORDERS_MIGRATION, type ShopOrderKind } from "@/features/shared/orders/model";
 import { checkDetails, cleanDetails, type CheckoutDetails, type CheckoutErrors } from "./validation";
 
@@ -48,7 +48,7 @@ function checked(raw: CheckoutDetails) {
  * makes one order.
  */
 export async function placeOrder(kind: ShopOrderKind, total: number, raw: CheckoutDetails, requestId: string): Promise<CheckoutResult> {
-  const { supabase } = await requireCustomer();
+  const { supabase } = await requireVerifiedCustomer();
   if ((kind !== "ready" && kind !== "design") || typeof total !== "number" || !Number.isFinite(total) || !validId(requestId)) {
     return { ok: false, message: "We couldn’t send your order just now. Refresh the page and try again." };
   }
@@ -73,7 +73,7 @@ export async function placeOrder(kind: ShopOrderKind, total: number, raw: Checko
 
 /** Changes the phone number and team details while the shop hasn't answered. */
 export async function updateOrder(orderId: string, raw: CheckoutDetails): Promise<CheckoutResult> {
-  const { supabase } = await requireCustomer();
+  const { supabase } = await requireVerifiedCustomer();
   if (!validId(orderId)) return GONE;
   const { details, problem } = checked(raw);
   if (problem) return problem;
@@ -90,7 +90,7 @@ export async function updateOrder(orderId: string, raw: CheckoutDetails): Promis
 
 /** Cancels an order the shop hasn't answered; its items go back to the cart. */
 export async function cancelOrder(orderId: string): Promise<CheckoutResult> {
-  const { supabase } = await requireCustomer();
+  const { supabase } = await requireVerifiedCustomer();
   if (!validId(orderId)) return GONE;
   const { error } = await supabase.rpc("cancel_shop_order", { p_order_id: orderId });
   refresh();

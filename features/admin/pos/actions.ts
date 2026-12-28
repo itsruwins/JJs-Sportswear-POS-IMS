@@ -2,7 +2,7 @@
 
 import { createClient as createPlainClient } from "@supabase/supabase-js";
 import { requireStaff } from "@/features/admin/shell/session";
-import { usernameToEmail } from "@/features/shared/auth/credentials";
+import { loginEmailFor } from "@/features/shared/auth/login-email";
 import { fetchProviders } from "@/features/shared/payments/data";
 import { cleanReference, GCASH } from "@/features/shared/payments/model";
 import { geminiConfigured, GeminiError, readReceiptImage } from "@/features/admin/pos/gemini";
@@ -418,7 +418,7 @@ export async function approveOverride(req: OverrideRequest): Promise<OverrideRes
   const owner = createPlainClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  const signIn = await owner.auth.signInWithPassword({ email: usernameToEmail(username), password });
+  const signIn = await owner.auth.signInWithPassword({ email: await loginEmailFor(username), password });
   if (signIn.error || !signIn.data.user) {
     if (signIn.error?.status === 429) return { ok: false, field: "form", message: "Too many tries. Wait a few minutes, then try again." };
     if (signIn.error && !signIn.error.status) return { ok: false, field: "form", message: "We couldn’t reach the server. Check the connection and try again." };

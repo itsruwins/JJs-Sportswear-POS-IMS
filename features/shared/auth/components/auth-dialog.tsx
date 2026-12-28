@@ -3,16 +3,24 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, Eye, EyeOff, LoaderCircle, X } from "lucide-react";
 import { CUSTOMER_HOME } from "@/lib/paths";
+import { SHOP } from "@/lib/shop";
 import { createClient } from "@/lib/supabase/client";
+import { logIn, resetPassword, sendResetCode } from "@/features/shared/auth/actions";
 import {
+  CODE_MINUTES,
+  CODE_PATTERN,
   PASSWORD_MIN,
   USERNAME_HINT,
   USERNAME_PATTERN,
+  checkEmail,
   describeLogInError,
   describeSignUpError,
   usernameToEmail,
   type AuthFailure,
 } from "@/features/shared/auth/credentials";
+import { CodeField, ResendCode } from "@/features/shared/auth/components/auth-code";
+import { TermsCheck } from "@/features/shared/terms/components/terms-check";
+import { TERMS_VERSION } from "@/features/shared/terms/model";
 import { FlipText } from "@/features/shared/ui/flip-text";
 import { NameFields } from "@/features/shared/names/components/name-fields";
 import { blankName, formatName, nameToRow, type NameParts } from "@/features/shared/names/model";
@@ -159,20 +167,36 @@ type PanelProps = {
   onDone: () => void;
 };
 
-type Errors = NameErrors & Partial<Record<"username" | "password" | "email" | "form", string>>;
+type Errors = NameErrors & Partial<Record<"username" | "password" | "email" | "code" | "terms" | "form", string>>;
 
 const COPY = {
   signup: {
     title: "Claim your board.",
-    sub: "Pick a username and password. Your custom orders, payments, and chats with the shop live here.",
+    sub: "Your custom orders, payments, and chats with the shop live here. We’ll email you a code to confirm it’s you.",
     submit: "Create account",
     pending: "Creating account…",
   },
   login: {
     title: "Back on the board.",
-    sub: "Log in with the username you signed up with.",
+    sub: "Log in with your username or email.",
     submit: "Log in",
     pending: "Logging in…",
+  },
+} as const;
+
+/** Forgot password: ask for a code, then use it. */
+const RESET_COPY = {
+  forgot: {
+    title: "Reset your password.",
+    sub: "Enter your username or email. We’ll send a code to the email on your account.",
+    submit: "Send code",
+    pending: "Sending…",
+  },
+  reset: {
+    title: "Check your email.",
+    sub: `If that account has a verified email, a 6-digit code is on its way. It works for ${CODE_MINUTES} minutes.`,
+    submit: "Save and log in",
+    pending: "Saving…",
   },
 } as const;
 
@@ -198,7 +222,7 @@ const REASONS: Record<AuthReason, { title: Record<AuthMode, string>; sub: string
 
 function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSignedIn, onSignOut, onDone }: PanelProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [view, setView] = useState<"form" | "done">(signedInAs ? "done" : "form");
+  const [view, setView] = useState<"form" | "forgot" | "reset" | "done">(signedInAs ? "done" : "form");
   const [who, setWho] = useState(signedInAs ?? "");
 
   const [username, setUsername] = useState("");
@@ -210,84 +234,133 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
   const [showContact, setShowContact] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [code, setCode] = useState("");
+  const [sentAt, setSentAt] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const ids = { username: useId(), password: useId(), phone: useId(), email: useId(), form: useId() };
-  const copy = { ...COPY[mode], ...(reason ? { title: REASONS[reason].title[mode], sub: REASONS[reason].sub } : null) };
+  const signingUp = view === "form" && mode === "signup";
+  const copy = view === "forgot" || view === "reset" ? RESET_COPY[view] : { ...COPY[mode], ...(reason ? { title: REASONS[reason].title[mode], sub: REASONS[reason].sub } : null) };
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
+    setView("form");
     setErrors({});
+  };
+
+  // The forgot-password steps keep the sheet open, so the next field takes the focus.
+  const show = (next: "forgot" | "reset") => {
+    setView(next);
+    setErrors({});
+    setCode("");
+    setPassword("");
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus());
   };
 
   const validate = (): Errors => {
     const next: Errors = {};
-    if (!USERNAME_PATTERN.test(username)) next.username = `Use ${USERNAME_HINT.toLowerCase()}`;
-    if (mode === "signup") Object.assign(next, checkName(name));
-    if (mode === "signup" && password.length < PASSWORD_MIN) {
-      next.password = `Use at least ${PASSWORD_MIN} characters.`;
+    if (signingUp) {
+      if (!USERNAME_PATTERN.test(username)) next.username = `Use ${USERNAME_HINT.toLowerCase()}`;
+      Object.assign(next, checkName(name));
+      const badEmail = checkEmail(email);
+      if (badEmail) next.email = badEmail;
+      if (password.length < PASSWORD_MIN) next.password = `Use at least ${PASSWORD_MIN} characters.`;
+      if (!agreed) next.terms = "Agree to the Terms to create an account.";
+      return next;
     }
-    if (mode === "login" && !password) next.password = "Enter your password.";
-    if (mode === "signup" && email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) {
-      next.email = "That email doesn’t look complete. Leave it empty if you’d rather not add one.";
+    if (view === "reset") {
+      if (!CODE_PATTERN.test(code)) next.code = "Enter the 6 digits from the email.";
+      if (password.length < PASSWORD_MIN) next.password = `Use at least ${PASSWORD_MIN} characters.`;
+      return next;
     }
+    if (!username) next.username = "Enter your username or email.";
+    if (view === "form" && !password) next.password = "Enter your password.";
     return next;
   };
 
-  const applyFailure = (failure: AuthFailure) => setErrors({ [failure.field]: failure.message });
+  const focusFirstError = () =>
+    // The first flagged field in the form's order.
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
 
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const found = validate();
-    setErrors(found);
-    if (Object.keys(found).length) {
-      // The first flagged field in the form's order.
-      requestAnimationFrame(() => form.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
-      return;
-    }
+  const applyFailure = (failure: AuthFailure) => {
+    setErrors({ [failure.field]: failure.message });
+    focusFirstError();
+  };
 
-    setPending(true);
+  const signUp = async () => {
     const supabase = createClient();
+    const { data, error } = await supabase.auth.signUp({
+      email: usernameToEmail(username),
+      password,
+      options: {
+        data: {
+          username,
+          ...nameToRow(name),
+          // For a database that hasn't had the name-parts update yet; ignored once it has.
+          full_name: formatName(name),
+          phone: phone.trim() || null,
+          email: email.trim().toLowerCase(),
+        },
+      },
+    });
+    if (error) return applyFailure(describeSignUpError(error));
+    if (!data.session) {
+      return setErrors({
+        form: "Your account was created, but it can’t sign in yet. Message the shop and they’ll activate it.",
+      });
+    }
+    // The account exists now, so a problem with either of these can't stop here: the next page
+    // asks for whatever is still missing (features/customer/account/components/account-verify.tsx).
+    await supabase.rpc("agree_to_terms", { p_version: TERMS_VERSION });
+    await supabase.auth.updateUser({ email: email.trim().toLowerCase() });
+    return { username, userId: data.session.user.id };
+  };
+
+  const sendCode = async () => {
+    setPending(true);
     try {
-      if (mode === "signup") {
-        const { data, error } = await supabase.auth.signUp({
-          email: usernameToEmail(username),
-          password,
-          options: {
-            data: {
-              username,
-              ...nameToRow(name),
-              // For a database that hasn't had the name-parts update yet; ignored once it has.
-              full_name: formatName(name),
-              phone: phone.trim() || null,
-              email: email.trim() || null,
-            },
-          },
-        });
-        if (error) return applyFailure(describeSignUpError(error));
-        if (!data.session) {
-          return setErrors({
-            form: "Your account was created, but it can’t sign in yet. Message the shop and they’ll activate it.",
-          });
-        }
-        setWho(username);
-        onSignedIn(username, data.session.user.id);
-      } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: usernameToEmail(username),
-          password,
-        });
-        if (error) return applyFailure(describeLogInError(error));
-        const actual = typeof data.user.user_metadata?.username === "string" ? data.user.user_metadata.username : username;
-        setWho(actual);
-        onSignedIn(actual, data.user.id);
+      const r = await sendResetCode(username);
+      if (!r.ok) return applyFailure(r.failure);
+      if (view !== "reset") show("reset");
+      else {
+        setErrors({});
+        setCode("");
       }
-      setPassword("");
-      setView("done");
+      setSentAt(Date.now());
     } catch (err) {
       applyFailure(describeLogInError(err as { message?: string }));
     } finally {
       setPending(false);
+    }
+  };
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const found = validate();
+    setErrors(found);
+    if (Object.keys(found).length) return focusFirstError();
+    if (view === "forgot") return sendCode();
+
+    setPending(true);
+    try {
+      if (signingUp) {
+        const made = await signUp();
+        // The button keeps working until the page with the code step opens.
+        if (made) onSignedIn(made.username, made.userId);
+        else setPending(false);
+        return;
+      }
+      const r = view === "reset" ? await resetPassword(username, code, password) : await logIn(username, password);
+      setPending(false);
+      if (!r.ok) return applyFailure(r.failure);
+      setWho(r.username);
+      onSignedIn(r.username, r.userId);
+      setPassword("");
+      setView("done");
+    } catch (err) {
+      setPending(false);
+      applyFailure(describeLogInError(err as { message?: string }));
     }
   };
 
@@ -355,35 +428,47 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
       />
 
       <form
+        ref={formRef}
         noValidate
         onSubmit={submit}
         aria-busy={pending}
         aria-describedby={errors.form ? ids.form : undefined}
         className="flex flex-col gap-5 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 sm:px-7 sm:pb-7"
       >
-        <Field id={ids.username} label="Username" error={errors.username} hint={mode === "signup" ? USERNAME_HINT : undefined}>
-          <div className={`auth-input flex items-center ${errors.username ? "is-invalid" : ""}`}>
-            <span aria-hidden="true" className="pl-4 text-ink-2">
-              @
-            </span>
-            <input
-              id={ids.username}
-              data-autofocus
-              value={username}
-              onChange={(e) => setUsername(e.target.value.trim())}
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              maxLength={30}
-              placeholder="mayon.blazers"
-              aria-invalid={!!errors.username}
-              aria-describedby={`${ids.username}-msg`}
-              className="h-full min-w-0 flex-1 bg-transparent pl-0.5 pr-4 outline-none"
-            />
-          </div>
-        </Field>
+        {view !== "reset" && (
+          <Field
+            id={ids.username}
+            label={signingUp ? "Username" : "Username or email"}
+            error={errors.username}
+            hint={signingUp ? USERNAME_HINT : undefined}
+          >
+            <div className={`auth-input flex items-center ${errors.username ? "is-invalid" : ""}`}>
+              {signingUp && (
+                <span aria-hidden="true" className="pl-4 text-ink-2">
+                  @
+                </span>
+              )}
+              <input
+                id={ids.username}
+                data-autofocus
+                value={username}
+                onChange={(e) => setUsername(e.target.value.trim())}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={signingUp ? 30 : 254}
+                placeholder={signingUp ? "mayon.blazers" : undefined}
+                aria-invalid={!!errors.username}
+                aria-describedby={`${ids.username}-msg`}
+                className={`h-full min-w-0 flex-1 bg-transparent pr-4 outline-none ${signingUp ? "pl-0.5" : "pl-4"}`}
+              />
+            </div>
+          </Field>
+        )}
 
-        {mode === "signup" && (
+        {view === "reset" && <CodeField value={code} error={errors.code} onChange={setCode} />}
+
+        {signingUp && (
           <NameFields
             value={name}
             errors={errors}
@@ -397,44 +482,65 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
           />
         )}
 
-        <Field
-          id={ids.password}
-          label="Password"
-          error={errors.password}
-          hint={mode === "signup" ? `At least ${PASSWORD_MIN} characters.` : undefined}
-        >
-          <div className={`auth-input flex items-center ${errors.password ? "is-invalid" : ""}`}>
+        {signingUp && (
+          <Field id={ids.email} label="Email" error={errors.email} hint="We send a code here to confirm it, then news about your orders.">
             <input
-              id={ids.password}
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === "signup" ? "new-password" : "current-password"}
-              aria-invalid={!!errors.password}
-              aria-describedby={`${ids.password}-msg`}
-              className="h-full min-w-0 flex-1 bg-transparent pl-4 outline-none"
+              id={ids.email}
+              type="email"
+              inputMode="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={254}
+              aria-invalid={!!errors.email}
+              aria-describedby={`${ids.email}-msg`}
+              className={`auth-input px-4 ${errors.email ? "is-invalid" : ""}`}
             />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              aria-pressed={showPassword}
-              className="press mr-1.5 grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-line/50 hover:text-ink"
-            >
-              {showPassword ? <EyeOff className="size-[1.1rem]" aria-hidden="true" /> : <Eye className="size-[1.1rem]" aria-hidden="true" />}
-            </button>
-          </div>
-        </Field>
+          </Field>
+        )}
 
-        {mode === "signup" && (
+        {view !== "forgot" && (
+          <Field
+            id={ids.password}
+            label={view === "reset" ? "New password" : "Password"}
+            error={errors.password}
+            hint={signingUp || view === "reset" ? `At least ${PASSWORD_MIN} characters.` : undefined}
+          >
+            <div className={`auth-input flex items-center ${errors.password ? "is-invalid" : ""}`}>
+              <input
+                id={ids.password}
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={signingUp || view === "reset" ? "new-password" : "current-password"}
+                aria-invalid={!!errors.password}
+                aria-describedby={`${ids.password}-msg`}
+                className="h-full min-w-0 flex-1 bg-transparent pl-4 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                className="press mr-1.5 grid size-9 place-items-center rounded-lg text-ink-2 hover:bg-line/50 hover:text-ink"
+              >
+                {showPassword ? <EyeOff className="size-[1.1rem]" aria-hidden="true" /> : <Eye className="size-[1.1rem]" aria-hidden="true" />}
+              </button>
+            </div>
+          </Field>
+        )}
+
+        {signingUp && (
           <div>
             <button
               type="button"
               onClick={() => setShowContact((v) => !v)}
               aria-expanded={showContact}
-              className="press inline-flex items-center gap-1.5 rounded-lg py-1 text-[0.9375rem] font-semibold text-ink"
+              className="press inline-flex min-h-11 items-center gap-1.5 rounded-lg text-[0.9375rem] font-semibold text-ink"
             >
-              Add phone and email
+              Add a phone number
               <span className="font-normal text-ink-2">(optional)</span>
               <ChevronDown
                 aria-hidden="true"
@@ -442,7 +548,7 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
               />
             </button>
             {showContact && (
-              <div className="mt-4 flex flex-col gap-5">
+              <div className="mt-3">
                 <Field id={ids.phone} label="Phone">
                   <input
                     id={ids.phone}
@@ -457,29 +563,20 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
                     className="auth-input px-4"
                   />
                 </Field>
-                <Field
-                  id={ids.email}
-                  label="Email"
-                  error={errors.email}
-                  hint="Only for reaching you or recovering your account. You log in with your username."
-                >
-                  <input
-                    id={ids.email}
-                    type="email"
-                    inputMode="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    autoComplete="email"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    aria-invalid={!!errors.email}
-                    aria-describedby={`${ids.email}-msg`}
-                    className={`auth-input px-4 ${errors.email ? "is-invalid" : ""}`}
-                  />
-                </Field>
               </div>
             )}
           </div>
+        )}
+
+        {signingUp && (
+          <TermsCheck
+            checked={agreed}
+            error={errors.terms}
+            onChange={(on) => {
+              setAgreed(on);
+              if (on) setErrors((e) => ({ ...e, terms: undefined }));
+            }}
+          />
         )}
 
         {errors.form && (
@@ -497,8 +594,17 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
           {pending ? copy.pending : copy.submit}
         </button>
 
-        <p className="text-center text-[0.9375rem] text-ink-2">
-          {mode === "signup" ? (
+        {view === "reset" && <ResendCode sentAt={sentAt} busy={pending} onResend={sendCode} />}
+
+        <div className="text-center text-[0.9375rem] text-ink-2">
+          {view !== "form" ? (
+            <>
+              <button type="button" onClick={() => switchMode("login")} className="min-h-11 font-semibold text-ink underline">
+                Back to log in
+              </button>
+              <p className="text-[0.875rem]">No verified email on your account? Call the shop at <span className="whitespace-nowrap">{SHOP.phone}</span>.</p>
+            </>
+          ) : mode === "signup" ? (
             <>
               Already have an account?{" "}
               <button type="button" onClick={() => switchMode("login")} className="font-semibold text-ink underline">
@@ -507,14 +613,18 @@ function AuthPanel({ initialMode, reason, titleId, signedInAs, isStaff, onSigned
             </>
           ) : (
             <>
-              New here?{" "}
-              <button type="button" onClick={() => switchMode("signup")} className="font-semibold text-ink underline">
-                Create an account
+              <button type="button" onClick={() => show("forgot")} className="min-h-11 font-semibold text-ink underline">
+                Forgot password?
               </button>
-              <span className="mt-2 block text-[0.875rem]">Forgot your password? Message the shop and staff will help you reset it.</span>
+              <p>
+                New here?{" "}
+                <button type="button" onClick={() => switchMode("signup")} className="min-h-11 font-semibold text-ink underline">
+                  Create an account
+                </button>
+              </p>
             </>
           )}
-        </p>
+        </div>
       </form>
     </>
   );
