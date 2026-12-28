@@ -9,7 +9,10 @@ import { PAY_DAYS } from "@/features/shared/orders/model";
 export const TERMS_VERSION = "2026-12-28";
 export const TERMS_PATH = "/terms";
 
-/** Days to pick up a finished order, and to report a problem with one. */
+/**
+ * Days to pick up a finished order, and to report a problem with one. The pickup reminders count
+ * to the same day (supabase/migrations/20261107000000_pickup_reminders.sql).
+ */
 const PICKUP_DAYS = 30;
 const PROBLEM_DAYS = 7;
 
