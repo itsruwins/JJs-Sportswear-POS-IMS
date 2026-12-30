@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deadlineOf, type Deadline, type OrderKind, type ShopOrderLine } from "@/features/shared/orders/model";
+import { pricingOf, type Pricing } from "@/features/shared/orders/pricing";
 import { moneyOf, type MyPayment, type OrderLine, type OrderStatus, type ReferenceImage, type Step } from "./model";
 
 /** The file to run in Supabase for request fields, images, and editing. */
@@ -124,6 +125,8 @@ export type MyOrder = {
   history: { id: string; status: OrderStatus; note: string | null; created_at: string; byCustomer: boolean; automatic: boolean }[];
   payments: MyPayment[];
   refunded: number;
+  /** What the price is made of and why. Null when it was set before the price breakdown migration. */
+  pricing: Pricing | null;
   design: { id: string; url: string | null; label: string } | null;
   /** A checked-out order's lines, with the prices from checkout. */
   priced: ShopOrderLine[];
@@ -193,7 +196,7 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
     order_status_history: { id: string; automatic: boolean }[] | null;
     payments: { id: string; sent_amount: number | string | null }[] | null;
   };
-  const [stepsRes, photosRes, refundsRes, { data: extra }] = await Promise.all([
+  const [stepsRes, photosRes, refundsRes, { data: extra }, { data: priceRow }] = await Promise.all([
     supabase.from("custom_order_steps").select("step, done_at").eq("order_id", id),
     supabase.from("custom_order_photos").select("id, path, created_at").eq("order_id", id).order("created_at"),
     supabase.from("custom_order_refunds").select("amount").eq("order_id", id),
@@ -204,6 +207,7 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
       )
       .eq("id", id)
       .maybeSingle<Extra>(),
+    supabase.from("custom_orders").select("price_lines, price_reason").eq("id", id).maybeSingle<{ price_lines: unknown; price_reason: string | null }>(),
   ]);
   const rules = rulesOf(extra);
   const ticket = Array.isArray(extra?.counter_tickets) ? extra.counter_tickets[0] : extra?.counter_tickets;
@@ -267,6 +271,7 @@ export async function fetchMyOrder(supabase: SupabaseClient, id: string): Promis
         })
         .sort((a, b) => b.created_at.localeCompare(a.created_at)),
       refunded: ((refundsRes.data ?? []) as { amount: number | string }[]).reduce((sum, f) => sum + Number(f.amount), 0),
+      pricing: pricingOf(priceRow),
       design: r.ai_design ? { id: r.ai_design.id, url: designUrl, label: "Design from the studio" } : null,
       priced: rules.shop
         ? [...(extra?.custom_order_items ?? [])]

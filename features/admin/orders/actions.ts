@@ -4,7 +4,8 @@ import { sendOrderEmailsSoon } from "@/features/shared/email/send";
 import { PRODUCTION_MIGRATION, STEPS, type OrderStatus, type Step } from "./data";
 import { ownerSession, requireReadyStaff } from "@/features/admin/shell/session";
 import { fetchCatalog } from "@/features/shared/catalog/catalog";
-import { DEADLINES_MIGRATION, EXTRA_DAYS, type OrderKind } from "@/features/shared/orders/model";
+import { EXTRA_DAYS, PAY_DAYS, type OrderKind } from "@/features/shared/orders/model";
+import { cleanPriceLines, cleanReason, PRICING_MIGRATION, type PriceLine } from "@/features/shared/orders/pricing";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STEP_IDS = STEPS.map((s) => s.id);
@@ -26,6 +27,11 @@ function explain(error: DbError, fallback: string): OrderResult {
   if (items === "waiting") return { ok: false, message: "The customer sent a receipt. Check it first, then change the items.", stale: true };
   if (items === "state") return { ok: false, message: "This order’s items can’t change anymore. The page now shows the latest.", stale: true };
   if (items) return { ok: false, message: "Keep at least one item, with 1 to 99 pieces each." };
+  const pricing = error?.details?.match(/^price:([a-z]+)$/)?.[1];
+  if (pricing === "waiting") return { ok: false, message: "The customer sent a receipt. Check it first, then change the price.", stale: true };
+  if (pricing === "state") return { ok: false, message: "The price is fixed once production starts. The page now shows the latest.", stale: true };
+  if (pricing === "reason") return { ok: false, message: "Write the reason for the price. The customer reads it." };
+  if (pricing) return { ok: false, message: "Those lines don’t add up to a price. Check each one and try again." };
   if (error?.details === "deadline:none") return { ok: false, message: "This order isn’t waiting for its down payment anymore. The page now shows the latest.", stale: true };
   if (/Finish every production step/i.test(text)) return { ok: false, message: "Tick off every production step before marking it ready." };
   const down = text.match(/Record the down payment \(₱([\d.]+)\)/);
@@ -34,10 +40,6 @@ function explain(error: DbError, fallback: string): OrderResult {
   if (balance) return { ok: false, message: `Collect the balance (₱${Number(balance[1]).toLocaleString("en-PH")}) before pickup. Record it under Price and payments.`, stale: true };
   const floor = text.match(/less than the ₱([\d.]+) already paid/);
   if (floor) return { ok: false, message: `The price can’t be less than the ₱${Number(floor[1]).toLocaleString("en-PH")} already paid.` };
-  if (/can't change once production has started/i.test(text)) {
-    return { ok: false, message: "The price is fixed once production starts. The page now shows the latest.", stale: true };
-  }
-  if (/Set the total price/i.test(text)) return { ok: false, message: "Set the total price before accepting the order." };
   if (/can't go from|can no longer change/i.test(text)) return { ok: false, message: "The order moved on since this page loaded. The page now shows the latest.", stale: true };
   if (/up to 4 finished photos/i.test(text)) return { ok: false, message: "An order can have up to 4 photos. Remove one first." };
   if (/Finish the step before|Undo the later steps/i.test(text)) {
@@ -55,7 +57,6 @@ const validId = (id: unknown): id is string => typeof id === "string" && UUID.te
 
 /** Staff see custom orders but don't change them; the owner runs every order. */
 const OWNER_ONLY: OrderResult = { ok: false, message: "Only the owner can update custom orders." };
-const price = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 10_000_000 ? Math.round(n * 100) / 100 : null);
 
 /**
  * Moves an order from the status the page showed to the next one. Updating "where status = from"
@@ -73,26 +74,39 @@ async function move(id: string, from: OrderStatus, patch: Record<string, unknown
   return { ok: true };
 }
 
-/** Sets the quoted price while the order is new or accepted (production hasn't started). */
-export async function savePrice(id: string, from: OrderStatus, total: number): Promise<OrderResult> {
-  const p = price(total);
-  if (p === null || p === 0) return { ok: false, message: "Enter the order’s total price." };
-  if (from !== "pending" && from !== "accepted") return { ok: false, message: "The price is fixed once production starts." };
-  const result = await move(id, from, { total_price: p }, "We couldn’t save the price. Try again.");
-  return result.ok ? { ok: true, message: "Price saved." } : result;
-}
+const PRICE_PARTS: OrderResult = { ok: false, message: "Give every line a name, a quantity, and a price." };
+const PRICE_WHY: OrderResult = { ok: false, message: "Write the reason for the price. The customer reads it." };
 
-export async function acceptOrder(id: string, total: number): Promise<OrderResult> {
-  const p = price(total);
-  if (p === null || p === 0) return { ok: false, message: "Enter the order’s total price to accept it." };
+/** Accepts a request at the total its lines add up to. The customer sees the lines and the reason. */
+export async function acceptOrder(id: string, lines: PriceLine[], reason: string): Promise<OrderResult> {
   const session = await ownerSession();
   if (!session) return OWNER_ONLY;
   if (!validId(id)) return { ok: false, message: "That order doesn’t exist." };
-  const { error } = await session.supabase.rpc("accept_custom_order", { p_order_id: id, p_total: p });
-  if (error?.code === "PGRST202") return { ok: false, message: `Accepting orders needs the latest database update (${DEADLINES_MIGRATION}).` };
+  const clean = cleanPriceLines(lines);
+  if (!clean) return PRICE_PARTS;
+  const why = cleanReason(reason);
+  if (!why) return PRICE_WHY;
+  const { error } = await session.supabase.rpc("accept_priced_order", { p_order_id: id, p_lines: clean, p_reason: why });
+  if (error?.code === "PGRST202") return { ok: false, message: `Accepting orders needs the latest database update (${PRICING_MIGRATION}).` };
   if (error) return explain(error, "We couldn’t accept the order. Try again.");
   sendOrderEmailsSoon();
-  return { ok: true, message: "Order accepted. The customer has 5 days to pay at least half." };
+  return { ok: true, message: `Order accepted. The customer has ${PAY_DAYS} days to pay at least half.` };
+}
+
+/** Changes an accepted order's price before production starts. The customer is told why. */
+export async function changePrice(id: string, lines: PriceLine[], reason: string): Promise<OrderResult> {
+  const session = await ownerSession();
+  if (!session) return OWNER_ONLY;
+  if (!validId(id)) return { ok: false, message: "That order doesn’t exist." };
+  const clean = cleanPriceLines(lines);
+  if (!clean) return PRICE_PARTS;
+  const why = cleanReason(reason);
+  if (!why) return PRICE_WHY;
+  const { error } = await session.supabase.rpc("change_order_price", { p_order_id: id, p_lines: clean, p_reason: why });
+  if (error?.code === "PGRST202") return { ok: false, message: `Changing the price needs the latest database update (${PRICING_MIGRATION}).` };
+  if (error) return explain(error, "We couldn’t save the price. Try again.");
+  sendOrderEmailsSoon();
+  return { ok: true, message: "Price saved. The customer has been told." };
 }
 
 export async function declineOrder(id: string, reason: string): Promise<OrderResult> {

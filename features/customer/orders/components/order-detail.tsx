@@ -2,7 +2,9 @@ import Link from "next/link";
 import { Check, CircleCheck, ChevronLeft, MapPin, RotateCcw } from "lucide-react";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { garmentColor } from "@/features/shared/catalog/colors";
+import { PriceBreakdown, PriceReason } from "@/features/shared/orders/components/order-price";
 import { isLate, timeLeft } from "@/features/shared/orders/model";
+import { priceNote } from "@/features/shared/orders/pricing";
 import { ticketTime } from "@/features/shared/tickets/model";
 import type { MyOrder } from "@/features/customer/orders/data";
 import {
@@ -71,6 +73,8 @@ function historyTitle(h: MyOrder["history"][number], shop: boolean) {
   // The owner's notes on an order that didn't change status.
   const extra = h.note?.match(/^Gave (.+) to pay$/);
   if (extra) return `The shop gave you ${extra[1]} to pay`;
+  const priced = priceNote(h.note);
+  if (priced) return priced.title;
   if (h.note?.startsWith("Items changed at the counter")) return "Items changed at the shop";
   const rework = h.note?.match(REWORK);
   if (rework) return /^Failed/i.test(rework[1]) ? "Reprinted after inspection" : "Back to production";
@@ -80,6 +84,8 @@ function historyTitle(h: MyOrder["history"][number], shop: boolean) {
 
 /** The line under it: the shop's reason, when there is one beyond the headline. */
 function historyNote(h: MyOrder["history"][number]) {
+  const priced = priceNote(h.note);
+  if (priced) return priced.text;
   const rework = h.note?.match(REWORK);
   if (rework) return rework[2] || null;
   if (h.status === "in_progress" || h.note?.startsWith("Gave ")) return null;
@@ -133,6 +139,15 @@ function MoneyNotice({ o, money, uid, providers, now }: { o: MyOrder; money: Mon
         {money.paid > 0 ? `The shop received ${formatPeso(money.paid)}. Pay the other ${formatPeso(action.amount)}` : `Pay at least ${formatPeso(action.amount)}`}
         {providers.length > 0 ? " online or at the shop" : " at the shop"}
         {d ? ", or the order won’t go ahead." : ` so the shop can ${o.kind === "ready" ? "set it aside" : "start making your order"}.`}
+        {/* On a phone the price is far down the page. */}
+        {o.pricing && (
+          <>
+            {" "}
+            <a href="#payments" className="font-semibold underline underline-offset-4 hover:no-underline">
+              See how it’s priced
+            </a>
+          </>
+        )}
       </>
     );
   }
@@ -461,6 +476,7 @@ export function OrderDetailView({
             {money && o.status !== "declined" && (
               <section id="payments" aria-labelledby="money-title" className="scroll-mt-24">
                 <SectionTitle id="money-title">Price and payments</SectionTitle>
+                {o.pricing && <PriceBreakdown pricing={o.pricing} />}
                 <dl className="mt-1 text-[0.9375rem]">
                   <div className="flex items-baseline justify-between gap-3 py-2.5">
                     <dt className="text-ink-2">Total</dt>
@@ -505,6 +521,11 @@ export function OrderDetailView({
                     </div>
                   )}
                 </dl>
+                {o.pricing && (
+                  <div className="mt-3">
+                    <PriceReason pricing={o.pricing} title="Why this price" />
+                  </div>
+                )}
 
                 {o.payments.length > 0 && (
                   <ul className="mt-3 border-t border-line">

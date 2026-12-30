@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deadlineOf, type Deadline, type OrderKind } from "@/features/shared/orders/model";
+import { pricingOf, type Pricing } from "@/features/shared/orders/pricing";
 
 export type OrderStatus = "pending" | "accepted" | "in_progress" | "ready" | "completed" | "declined" | "cancelled";
 export type Step = "printing" | "cutting" | "sewing" | "inspection" | "packing";
@@ -226,6 +227,8 @@ export type OrderDetail = OrderRules & {
   needed_by: string | null;
   references: { path: string; url: string | null }[];
   walk_in: WalkIn;
+  /** What the price is made of and why. Null when it was set before the price breakdown migration. */
+  pricing: Pricing | null;
 };
 
 const nameOf = (p: { username: string; full_name: string | null } | null) => p?.full_name?.trim() || (p ? `@${p.username}` : "Someone");
@@ -252,7 +255,7 @@ export async function fetchOrder(supabase: SupabaseClient, id: string): Promise<
     custom_order_items: { id: string; variant_id: string | null; unit_price: number | string | null }[] | null;
     order_status_history: { id: string; automatic: boolean }[] | null;
   };
-  const [stepsRes, photosRes, requestRes, walkIns, { data: extra }] = await Promise.all([
+  const [stepsRes, photosRes, requestRes, walkIns, { data: extra }, { data: priceRow }] = await Promise.all([
     supabase.from("custom_order_steps").select("step, done_at, actor:profiles (username, full_name)").eq("order_id", id),
     supabase.from("custom_order_photos").select("id, path, created_at").eq("order_id", id).order("created_at"),
     // Read on its own: these columns only exist once the customer request migration has run.
@@ -263,6 +266,8 @@ export async function fetchOrder(supabase: SupabaseClient, id: string): Promise<
       .select(`${RULES}, contact_phone, counter_tickets (code), custom_order_items (id, variant_id, unit_price), order_status_history (id, automatic)`)
       .eq("id", id)
       .maybeSingle<ExtraRow>(),
+    // On its own too: these come with the price breakdown migration.
+    supabase.from("custom_orders").select("price_lines, price_reason").eq("id", id).maybeSingle<{ price_lines: unknown; price_reason: string | null }>(),
   ]);
   const ticket = Array.isArray(extra?.counter_tickets) ? extra.counter_tickets[0] : extra?.counter_tickets;
   const priced = new Map((extra?.custom_order_items ?? []).map((i) => [i.id, i]));
@@ -339,6 +344,7 @@ export async function fetchOrder(supabase: SupabaseClient, id: string): Promise<
       needed_by: request?.needed_by ?? null,
       references: refPaths.map((path) => ({ path, url: refUrl.get(path) ?? null })),
       walk_in: walkIns.get(id) ?? null,
+      pricing: pricingOf(priceRow),
       ticketCode: ticket?.code ?? null,
       contact_phone: extra?.contact_phone ?? null,
       ...rulesOf(extra),

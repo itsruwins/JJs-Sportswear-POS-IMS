@@ -5,24 +5,20 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation";
 import { CalendarPlus, Check, ImagePlus, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import {
-  acceptOrder,
   addPhoto,
   backToProduction,
   cancelOrder,
   completeOrder,
-  declineOrder,
   extendPayment,
   markReady,
   removePhoto,
   reprintOrder,
-  savePrice,
   setStep,
   type OrderResult,
 } from "@/features/admin/orders/actions";
 import { prepareForUpload } from "@/features/shared/photos/prepare-upload";
-import { formatPeso } from "@/features/shared/catalog/catalog";
-import { downPayment, STEPS, type OrderStatus, type Step } from "@/features/admin/orders/data";
-import { EXTRA_DAYS, PAY_DAYS } from "@/features/shared/orders/model";
+import { STEPS, type OrderStatus, type Step } from "@/features/admin/orders/data";
+import { EXTRA_DAYS } from "@/features/shared/orders/model";
 import { createClient } from "@/lib/supabase/client";
 
 const primary = "press inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-action px-5 text-[0.9375rem] font-semibold text-action-ink hover:bg-action-deep disabled:opacity-50";
@@ -224,78 +220,6 @@ export function ReasonDialog({
         </div>
       </form>
     </dialog>
-  );
-}
-
-/** New orders: set the price and accept, or decline with a reason. Accepted orders: the price can still change. */
-export function ReviewPanel({ id, status, price }: { id: string; status: OrderStatus; price: number | null }) {
-  const priceId = useId();
-  const { busy, result, run } = useAction(id);
-  const [value, setValue] = useState(price !== null ? String(price) : "");
-  const [declining, setDeclining] = useState(false);
-  const amount = Number(value.replace(/[^\d.]/g, ""));
-  const valid = Number.isFinite(amount) && amount > 0;
-
-  return (
-    <div>
-      <label htmlFor={priceId} className="text-[0.875rem] font-semibold text-ink">
-        Total price
-      </label>
-      <div className="relative mt-1.5 max-w-[16rem]">
-        <span aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[1rem] text-ink-2">
-          ₱
-        </span>
-        <input
-          id={priceId}
-          inputMode="decimal"
-          autoComplete="off"
-          value={value}
-          onChange={(e) => setValue(e.target.value.replace(/[^\d.,]/g, ""))}
-          aria-describedby={`${priceId}-hint`}
-          className="auth-input tabular pl-9 pr-4 text-[1.125rem]"
-        />
-      </div>
-      <p id={`${priceId}-hint`} className="mt-1.5 text-[0.8125rem] text-ink-2">
-        {valid ? `Down payment (50%): ${formatPeso(downPayment(amount))}` : "The whole order, all items. The down payment is half."}
-        {status === "pending" && ` The customer gets ${PAY_DAYS} days to pay it.`}
-      </p>
-
-      <div className="mt-4 flex flex-wrap gap-2.5">
-        {status === "pending" ? (
-          <>
-            <button type="button" disabled={!valid} aria-disabled={!!busy} onClick={() => run("accept", () => acceptOrder(id, amount))} className={primary}>
-              {busy === "accept" ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Check aria-hidden="true" className="size-4" strokeWidth={2.5} />}
-              Accept order
-            </button>
-            <button type="button" aria-disabled={!!busy} onClick={() => setDeclining(true)} className={outline}>
-              Decline
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            disabled={!valid || amount === price} aria-disabled={!!busy}
-            onClick={() => run("price", () => savePrice(id, status, amount))}
-            className={outline}
-          >
-            {busy === "price" && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
-            Save price
-          </button>
-        )}
-      </div>
-      <Outcome result={result} />
-
-      <ReasonDialog
-        open={declining}
-        title="Decline this order?"
-        body="The customer sees your reason with the order. Declined orders can’t be reopened; they can place a new one."
-        label="Why can’t the shop take it?"
-        placeholder="For example: we can’t print metallic ink yet, but can do a matte gold."
-        confirm="Decline order"
-        onClose={() => setDeclining(false)}
-        onConfirm={(reason) => run("decline", () => declineOrder(id, reason), { quiet: true })}
-      />
-    </div>
   );
 }
 

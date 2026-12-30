@@ -49,7 +49,7 @@ A web-based point-of-sale and inventory management system for **J&J Crafts & Spo
 | **Products** | Products with variants (size, color, SKU, price), tags, photos and archive. |
 | **Stock** | Restock, recount and record damage or returns. Every change is logged with the count before and after; each variant has its own low-stock threshold and alerts. |
 | **History** | Full log of stock movements, filterable by date range. |
-| **Orders** | Approve or reject checked-out orders (the owner only; approving sets ready-made stock aside). For custom requests: accept or decline with a reason, set the final price, give a customer more time to pay (1, 3 or 5 days), change a checked-out order's items, move orders through production, and post a photo of the finished kit. |
+| **Orders** | Approve or reject checked-out orders (the owner only; approving sets ready-made stock aside). For custom requests: accept with a price breakdown and the reason for it (the customer sees both, and is told if the price changes before production), or decline with a reason; give a customer more time to pay (1, 3 or 5 days), change a checked-out order's items, move orders through production, and post a photo of the finished kit. |
 | **Payments** | Check the receipts customers send and record the amount that arrived, or reject them; manage the shop's e-payment accounts and QR codes. |
 | **Reports** | Sales and inventory reports with charts, printable and exportable to CSV. |
 | **Staff** | Manage accounts and roles. |

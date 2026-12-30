@@ -4,8 +4,11 @@ import { clock, dayLabel, firstNameOf } from "@/features/shared/chat/format";
 import { unreadFor, type ChatMessage } from "@/features/admin/chat/data";
 import { formatPeso } from "@/features/shared/catalog/catalog";
 import { downPayment, PRODUCTION_MIGRATION, STEPS, VIEWS, type OrderDetail, type OrderStatus, type OrderView } from "@/features/admin/orders/data";
-import { CancelOrderButton, ExtendPayment, HandoverPanel, OrderFlash, PhotoManager, ProductionChecklist, ReviewPanel } from "./order-actions";
+import { CancelOrderButton, ExtendPayment, HandoverPanel, OrderFlash, PhotoManager, ProductionChecklist } from "./order-actions";
 import { ChangeItems } from "./order-items";
+import { ChangePrice, ReviewPanel } from "./order-pricing";
+import { PriceBreakdown, PriceReason } from "@/features/shared/orders/components/order-price";
+import { priceNote } from "@/features/shared/orders/pricing";
 import { isLate, timeLeft } from "@/features/shared/orders/model";
 import { ticketTime } from "@/features/shared/tickets/model";
 import { PaymentException, RecordPayment, RecordRefund } from "@/features/admin/payments/components/payment-actions";
@@ -232,9 +235,10 @@ export function OrderView({
               {isOwner ? (
                 <>
                   <p className="mb-4 max-w-[60ch] text-[0.9375rem] text-ink-2">
-                    Check what they asked for below, agree the details with the customer, then set the price to accept it.
+                    Check what they asked for below, agree the details with the customer, then price it to accept it. The customer sees each line and
+                    your reason.
                   </p>
-                  <ReviewPanel id={o.id} status={o.status} price={o.total_price} />
+                  <ReviewPanel id={o.id} items={o.items} />
                 </>
               ) : (
                 <p className="max-w-[60ch] text-[0.9375rem] text-ink-2">New order. The owner reviews it, agrees the details with the customer, and sets the price.</p>
@@ -516,29 +520,41 @@ export function OrderView({
             {o.total_price === null ? (
               <p className="text-[0.9375rem] text-ink-2">Not priced yet. Payments start once the order is accepted.</p>
             ) : (
-              <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-[0.9375rem]">
-                <dt className="text-ink-2">Total</dt>
-                <dd className="voice-board tabular text-right text-[1.5rem] leading-none text-ink">{formatPeso(o.total_price)}</dd>
-                <dt className="text-ink-2">Down payment (50%)</dt>
-                <dd className="tabular text-right text-ink">
-                  {formatPeso(downPayment(o.total_price))}
-                  {money?.downMet && <span className="ml-1.5 text-[0.8125rem] font-semibold">· paid</span>}
-                </dd>
-                {money && (
-                  <>
-                    <dt className="text-ink-2">Paid so far</dt>
-                    <dd className="tabular text-right text-ink">{formatPeso(money.paid)}</dd>
-                    <dt className="font-semibold text-ink">{o.status === "cancelled" ? "Was still due" : "Still due"}</dt>
-                    <dd className="tabular text-right font-semibold text-ink">{formatPeso(money.due)}</dd>
-                    {money.waiting > 0 && (
-                      <>
-                        <dt className="text-ink-2">Waiting for review</dt>
-                        <dd className="tabular text-right text-ink-2">{formatPeso(money.waiting)}</dd>
-                      </>
-                    )}
-                  </>
+              <>
+                {o.pricing && (
+                  <div className="-mt-2 mb-4">
+                    <PriceBreakdown pricing={o.pricing} />
+                  </div>
                 )}
-              </dl>
+                <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-[0.9375rem]">
+                  <dt className="text-ink-2">Total</dt>
+                  <dd className="voice-board tabular text-right text-[1.5rem] leading-none text-ink">{formatPeso(o.total_price)}</dd>
+                  <dt className="text-ink-2">Down payment (50%)</dt>
+                  <dd className="tabular text-right text-ink">
+                    {formatPeso(downPayment(o.total_price))}
+                    {money?.downMet && <span className="ml-1.5 text-[0.8125rem] font-semibold">· paid</span>}
+                  </dd>
+                  {money && (
+                    <>
+                      <dt className="text-ink-2">Paid so far</dt>
+                      <dd className="tabular text-right text-ink">{formatPeso(money.paid)}</dd>
+                      <dt className="font-semibold text-ink">{o.status === "cancelled" ? "Was still due" : "Still due"}</dt>
+                      <dd className="tabular text-right font-semibold text-ink">{formatPeso(money.due)}</dd>
+                      {money.waiting > 0 && (
+                        <>
+                          <dt className="text-ink-2">Waiting for review</dt>
+                          <dd className="tabular text-right text-ink-2">{formatPeso(money.waiting)}</dd>
+                        </>
+                      )}
+                    </>
+                  )}
+                </dl>
+                {o.pricing && (
+                  <div className="mt-4">
+                    <PriceReason pricing={o.pricing} title="Reason, as the customer sees it" />
+                  </div>
+                )}
+              </>
             )}
 
             {money && money.payments.length > 0 && (
@@ -589,29 +605,32 @@ export function OrderView({
             )}
             {isOwner && o.status === "accepted" && !o.shop && (
               <div className="mt-5 border-t border-line pt-4">
-                <ReviewPanel id={o.id} status={o.status} price={o.total_price} />
+                <ChangePrice id={o.id} items={o.items} pricing={o.pricing} waiting={(money?.waiting ?? 0) > 0} />
               </div>
             )}
           </Section>
 
           <Section title="History">
             <ol className="flex flex-col gap-3.5">
-              {o.history.map((h) => (
+              {o.history.map((h) => {
+                const priced = priceNote(h.note);
+                return (
                 <li key={h.id} className="grid grid-cols-[0.75rem_minmax(0,1fr)] gap-x-3">
                   <span aria-hidden="true" className="mt-1.5 size-2 rounded-full bg-ink-2" />
                   <div className="min-w-0">
                     <p className="text-[0.9375rem] text-ink">
                       <span className="font-semibold">
-                        {h.note && (h.status === "in_progress" || PLAIN_NOTE.test(h.note)) ? h.note : h.status === "pending" ? "Order placed" : statusLabel(h.status, o.shop)}
+                        {priced ? priced.title : h.note && (h.status === "in_progress" || PLAIN_NOTE.test(h.note)) ? h.note : h.status === "pending" ? "Order placed" : statusLabel(h.status, o.shop)}
                       </span>
-                      {h.note && h.status !== "in_progress" && !PLAIN_NOTE.test(h.note) && <span className="block text-[0.875rem] text-ink-2">“{h.note}”</span>}
+                      {h.note && h.status !== "in_progress" && !PLAIN_NOTE.test(h.note) && <span className="block text-[0.875rem] text-ink-2">“{priced ? priced.text : h.note}”</span>}
                     </p>
                     <p className="tabular text-[0.8125rem] text-ink-2">
                       {when(h.created_at)} · {h.by}
                     </p>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ol>
           </Section>
 
